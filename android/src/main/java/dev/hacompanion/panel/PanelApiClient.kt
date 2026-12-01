@@ -34,7 +34,7 @@ class PanelApiClient(
     private val onCalling: (String) -> Unit = {},
     private val onCallAnswered: (String) -> Unit = {},
     private val onCallSignal: (String, String) -> Unit = { _, _ -> },
-    private val onCallEnded: () -> Unit = {},
+    private val onCallEnded: (String) -> Unit = {},
     /** Who was already in a call, so the panel can say so rather than close. */
     private val onCallBusy: (String) -> Unit = {},
     private val onWeatherForecast: (String, String, org.json.JSONArray) -> Unit = { _, _, _ -> },
@@ -204,7 +204,7 @@ class PanelApiClient(
                 "intercom_signal" -> handler.post {
                     onCallSignal(message.optString("call_id"), message.optString("signal"))
                 }
-                "intercom_end" -> handler.post { onCallEnded() }
+                "intercom_end" -> handler.post { onCallEnded(message.optString("call_id")) }
                 "intercom_busy" -> handler.post {
                     onCallBusy(message.optString("name").ifBlank { message.optString("panel_id") })
                 }

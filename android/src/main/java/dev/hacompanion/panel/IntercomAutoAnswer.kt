@@ -45,6 +45,25 @@ object IntercomPolicy {
         callId != null || sessionOpen || doorbellOnScreen
 
     /**
+     * Whether a call is already in progress here.
+     *
+     * Home Assistant refuses a real ring to a panel in a call, but the
+     * editor's test call has no such check. Taking its id would send the
+     * live call's signals under it and let its timed end hang up the call.
+     */
+    fun inCall(callId: String?, sessionOpen: Boolean): Boolean =
+        callId != null || sessionOpen
+
+    /**
+     * Whether an end message is for the call on screen.
+     *
+     * Without an id on either side it is, as before: a call still being
+     * placed has no id yet, and its refusal must still close it.
+     */
+    fun endsCurrentCall(endedCallId: String, currentCallId: String?): Boolean =
+        currentCallId == null || endedCallId.isBlank() || endedCallId == currentCallId
+
+    /**
      * Whether a signal belongs to the call in progress.
      *
      * Home Assistant routes by who is in a call with whom, so a signal from
@@ -70,15 +89,15 @@ object IntercomPolicy {
     }
 
     /**
-     * What the screen shows once Talk answers a listening call, or null to
-     * leave it as it is.
+     * What the screen shows once Talk answers a listening call.
      *
-     * CONNECTED only when the session says it is: before that the call is
-     * still coming up, and CONNECTED with a clock stuck at 0:00 is a claim
-     * the panel cannot yet make. The session's own CONNECTED shows it then.
+     * CONNECTED only when the session says it is: CONNECTED with a clock
+     * stuck at 0:00 is a claim the panel cannot yet make. Before that,
+     * CONNECTING — never the LISTENING screen left as it was, whose TALK
+     * button a second tap would turn into a mute over a live microphone.
      */
-    fun phaseAfterTalk(sessionPhase: CallPhase?): CallPhase? =
-        if (sessionPhase == CallPhase.CONNECTED) CallPhase.CONNECTED else null
+    fun phaseAfterTalk(sessionPhase: CallPhase?): CallPhase =
+        if (sessionPhase == CallPhase.CONNECTED) CallPhase.CONNECTED else CallPhase.CONNECTING
 
     /** The longest a doorbell conversation can last, talk extensions included. */
     const val DOORBELL_LONGEST_MS = 300_000L

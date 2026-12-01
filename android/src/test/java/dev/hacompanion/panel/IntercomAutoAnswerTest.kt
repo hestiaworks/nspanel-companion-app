@@ -47,10 +47,12 @@ class IntercomAutoAnswerTest {
     }
 
     @Test fun `talk shows connected only once the call really is`() {
-        // Talk before the connection is up: the reply is taken, but the screen
-        // keeps what it showed rather than claim CONNECTED with a clock at 0:00.
-        assertNull(IntercomPolicy.phaseAfterTalk(sessionPhase = null))
-        assertNull(IntercomPolicy.phaseAfterTalk(sessionPhase = CallPhase.CONNECTING))
+        // Talk before the connection is up: the reply is taken, and the screen
+        // says CONNECTING rather than claim CONNECTED with a clock at 0:00.
+        // Not yet connected: say it is coming up, so the tap visibly took and
+        // the button reads MUTE over a live microphone, never TALK.
+        assertEquals(CallPhase.CONNECTING, IntercomPolicy.phaseAfterTalk(sessionPhase = null))
+        assertEquals(CallPhase.CONNECTING, IntercomPolicy.phaseAfterTalk(sessionPhase = CallPhase.CONNECTING))
         assertEquals(CallPhase.CONNECTED, IntercomPolicy.phaseAfterTalk(sessionPhase = CallPhase.CONNECTED))
     }
 
@@ -185,5 +187,20 @@ class IntercomAutoAnswerTest {
         assertFalse(IntercomPolicy.doorbellOnScreen(launchedAt = launched, now = launched + 301_000, dashboardBackAt = 0))
         assertFalse(IntercomPolicy.doorbellOnScreen(launchedAt = launched, now = launched + 20_000, dashboardBackAt = launched + 15_000))
         assertFalse(IntercomPolicy.doorbellOnScreen(launchedAt = 0, now = launched, dashboardBackAt = 0))
+    }
+
+    @Test fun `a ring during a call is turned away, not taken over`() {
+        // Only the editor's test call can reach a panel already in a call.
+        assertTrue(IntercomPolicy.inCall(callId = "live", sessionOpen = false))
+        assertTrue(IntercomPolicy.inCall(callId = null, sessionOpen = true))
+        assertFalse(IntercomPolicy.inCall(callId = null, sessionOpen = false))
+    }
+
+    @Test fun `an end for another call leaves this one up`() {
+        assertTrue(IntercomPolicy.endsCurrentCall(endedCallId = "live", currentCallId = "live"))
+        assertFalse(IntercomPolicy.endsCurrentCall(endedCallId = "test", currentCallId = "live"))
+        // No id known yet (a call still being placed), or none given: as before.
+        assertTrue(IntercomPolicy.endsCurrentCall(endedCallId = "any", currentCallId = null))
+        assertTrue(IntercomPolicy.endsCurrentCall(endedCallId = "", currentCallId = "live"))
     }
 }

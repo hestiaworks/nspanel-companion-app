@@ -759,7 +759,7 @@ class MainActivity : Activity() {
                 },
                 onRevoked = ::handlePairingRevoked,
                 onRoster = dashboardView::setRoster,
-                onRing = { callId, name, ring, volume, test ->
+                onRing = ring@{ callId, name, ring, volume, test ->
                     val treatment = alertTreatment(Kind.INTERCOM)
                     if (treatment == Treatment.SUPPRESS) {
                         // Declined rather than ignored, so the caller is told
@@ -767,6 +767,11 @@ class MainActivity : Activity() {
                         panelApiClient?.declineCall(callId)
                         recordMissed("Missed call", "$name called during quiet hours.")
                     } else {
+                        if (IntercomPolicy.inCall(intercomCallId, intercomSession != null)) {
+                            // Turned away so the call on screen keeps its id.
+                            panelApiClient?.declineCall(callId)
+                            return@ring
+                        }
                         autoAnswer.newRing()
                         val settings = AutoAnswerSettings.of(layoutStore.loadOrNull())
                         val busy = IntercomPolicy.busy(
@@ -819,7 +824,8 @@ class MainActivity : Activity() {
                         intercomHandshake.offered(sdp)?.let { openIntercomSession().accept(it) }
                     }
                 },
-                onCallEnded = {
+                onCallEnded = ended@{ endedCallId ->
+                    if (!IntercomPolicy.endsCurrentCall(endedCallId, intercomCallId)) return@ended
                     // A message the caller has finished lingers; any other end
                     // closes the call screen as before.
                     val wasMessage = autoAnswer.listening
@@ -1155,7 +1161,7 @@ class MainActivity : Activity() {
                 // ordinary call, with no limit, until someone ends it.
                 if (autoAnswer.listening && !command.muted) {
                     autoAnswer.responded()
-                    IntercomPolicy.phaseAfterTalk(intercomSessionPhase)?.let { dashboardView.setCall(it) }
+                    dashboardView.setCall(IntercomPolicy.phaseAfterTalk(intercomSessionPhase))
                 }
                 intercomSession?.setMuted(command.muted)
             }
