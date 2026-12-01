@@ -34,6 +34,16 @@ object IntercomPolicy {
         callId != null || sessionOpen || doorbellOnScreen
 
     /**
+     * Whether a signal belongs to the call in progress.
+     *
+     * Home Assistant routes by who is in a call with whom, so a signal from
+     * a call that has since ended can still arrive; accepted, an old offer
+     * would be answered on this call's microphone.
+     */
+    fun signalForCall(signalCallId: String, currentCallId: String?): Boolean =
+        currentCallId != null && signalCallId == currentCallId
+
+    /**
      * What the screen shows for a phase the session reports.
      *
      * A call nobody here has replied to is listening while connected, and

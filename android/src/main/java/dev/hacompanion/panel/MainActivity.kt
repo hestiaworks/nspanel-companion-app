@@ -804,10 +804,13 @@ class MainActivity : Activity() {
                     // definite rather than both racing to start it.
                     openIntercomSession().call()
                 },
-                onCallSignal = { _, signal ->
+                onCallSignal = { callId, signal ->
                     val session = intercomSession
                     val sdp = org.json.JSONObject(signal).optString("sdp")
-                    if (session != null) {
+                    if (!IntercomPolicy.signalForCall(callId, intercomCallId)) {
+                        // From a call that is over: an old offer taken now
+                        // would be answered on this call's microphone.
+                    } else if (session != null) {
                         session.receive(signal)
                     } else if (sdp.isNotBlank()) {
                         // No session yet, so this is the caller's offer. It

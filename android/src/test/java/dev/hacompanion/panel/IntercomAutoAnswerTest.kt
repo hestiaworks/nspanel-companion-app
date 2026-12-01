@@ -53,6 +53,15 @@ class IntercomAutoAnswerTest {
         assertEquals(CallPhase.IDLE, IntercomPolicy.shownPhase(CallPhase.IDLE, listening = true, everConnected = true))
     }
 
+    @Test fun `a signal counts only for the call in progress`() {
+        assertTrue(IntercomPolicy.signalForCall(signalCallId = "c2", currentCallId = "c2"))
+        // A late offer from the call before must not be accepted into this one.
+        assertFalse(IntercomPolicy.signalForCall(signalCallId = "c1", currentCallId = "c2"))
+        // No call at all: nothing to take it.
+        assertFalse(IntercomPolicy.signalForCall(signalCallId = "c1", currentCallId = null))
+        assertFalse(IntercomPolicy.signalForCall(signalCallId = "", currentCallId = null))
+    }
+
     // A clock that runs only when told to.
     private val timers = mutableListOf<Pair<Long, () -> Unit>>()
     private fun fire() { timers.removeAt(0).second() }
