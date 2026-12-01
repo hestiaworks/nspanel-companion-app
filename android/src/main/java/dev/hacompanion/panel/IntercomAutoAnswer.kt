@@ -34,6 +34,21 @@ object IntercomPolicy {
         callId != null || sessionOpen || doorbellOnScreen
 
     /**
+     * What the screen shows for a phase the session reports.
+     *
+     * A call nobody here has replied to is listening while connected, and
+     * stays listening through a recovery once it has connected: the blip is
+     * the same message, and CONNECTING would put UNMUTE where Talk belongs.
+     * Before the first connect it reads as it always has.
+     */
+    fun shownPhase(phase: CallPhase, listening: Boolean, everConnected: Boolean): CallPhase = when {
+        !listening -> phase
+        phase == CallPhase.CONNECTED -> CallPhase.LISTENING
+        phase == CallPhase.CONNECTING && everConnected -> CallPhase.LISTENING
+        else -> phase
+    }
+
+    /**
      * What the screen shows once Talk answers a listening call, or null to
      * leave it as it is.
      *

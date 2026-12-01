@@ -1295,9 +1295,10 @@ class MainActivity : Activity() {
             onSignal = { signal -> intercomCallId?.let { panelApiClient?.sendCallSignal(it, signal) } },
             onPhase = { phase ->
                 intercomSessionPhase = phase
-                // Connected but nobody here has tapped Talk: still listening.
+                // Connected but nobody here has tapped Talk: still listening,
+                // and still listening through a blip once it has connected.
                 dashboardView.setCall(
-                    if (phase == CallPhase.CONNECTED && autoAnswer.listening) CallPhase.LISTENING else phase,
+                    IntercomPolicy.shownPhase(phase, autoAnswer.listening, everConnected = intercomStartedAt != 0L),
                 )
                 if (phase == CallPhase.CONNECTED) {
                     // Once per call, not once per recovery: a connection

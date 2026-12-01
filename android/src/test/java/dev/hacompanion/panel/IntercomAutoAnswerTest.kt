@@ -40,6 +40,19 @@ class IntercomAutoAnswerTest {
         assertEquals(CallPhase.CONNECTED, IntercomPolicy.phaseAfterTalk(sessionPhase = CallPhase.CONNECTED))
     }
 
+    @Test fun `a listening call that blips keeps listening`() {
+        // Connected and nobody has replied: listening, Talk on the button.
+        assertEquals(CallPhase.LISTENING, IntercomPolicy.shownPhase(CallPhase.CONNECTED, listening = true, everConnected = true))
+        // A recovery after it connected is the same message, still listening.
+        assertEquals(CallPhase.LISTENING, IntercomPolicy.shownPhase(CallPhase.CONNECTING, listening = true, everConnected = true))
+        // Before it first connects, coming up reads as it always has.
+        assertEquals(CallPhase.CONNECTING, IntercomPolicy.shownPhase(CallPhase.CONNECTING, listening = true, everConnected = false))
+        // Once replied to it is an ordinary call, blips and all.
+        assertEquals(CallPhase.CONNECTING, IntercomPolicy.shownPhase(CallPhase.CONNECTING, listening = false, everConnected = true))
+        assertEquals(CallPhase.CONNECTED, IntercomPolicy.shownPhase(CallPhase.CONNECTED, listening = false, everConnected = true))
+        assertEquals(CallPhase.IDLE, IntercomPolicy.shownPhase(CallPhase.IDLE, listening = true, everConnected = true))
+    }
+
     // A clock that runs only when told to.
     private val timers = mutableListOf<Pair<Long, () -> Unit>>()
     private fun fire() { timers.removeAt(0).second() }
