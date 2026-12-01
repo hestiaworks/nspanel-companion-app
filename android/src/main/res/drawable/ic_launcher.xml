@@ -1,12 +1,22 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="48dp"
     android:height="48dp"
-    android:viewportWidth="48"
-    android:viewportHeight="48">
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+    <!-- The slab tile with one rounded corner, as on the integration's icon. -->
     <path
-        android:fillColor="#101416"
-        android:pathData="M4,4h40v40h-40z" />
+        android:fillColor="#0E1012"
+        android:pathData="M48,0H256V256H0V48A48,48 0,0 1,48 0Z" />
     <path
-        android:fillColor="#65D6AD"
-        android:pathData="M10,25L24,12l14,13v13h-9v-9H19v9h-9z" />
+        android:strokeColor="#F36D21"
+        android:strokeWidth="18"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M90,64H166A26,26 0,0 1,192 90V166A26,26 0,0 1,166 192H90A26,26 0,0 1,64 166V90A26,26 0,0 1,90 64Z" />
+    <path
+        android:strokeColor="#F36D21"
+        android:strokeWidth="18"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M98,142L128,114L158,142" />
 </vector>
