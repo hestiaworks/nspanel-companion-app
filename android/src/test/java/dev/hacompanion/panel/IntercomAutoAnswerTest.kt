@@ -1,8 +1,10 @@
 package dev.hacompanion.panel
 
+import dev.hacompanion.panel.ui.model.CallPhase
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -28,6 +30,14 @@ class IntercomAutoAnswerTest {
         assertFalse(IntercomPolicy.autoAnswer(on, Treatment.SILENT, busy = false))
         assertFalse(IntercomPolicy.autoAnswer(on, Treatment.SUPPRESS, busy = false))
         assertFalse(IntercomPolicy.autoAnswer(on, Treatment.RING, busy = true))
+    }
+
+    @Test fun `talk shows connected only once the call really is`() {
+        // Talk before the connection is up: the reply is taken, but the screen
+        // keeps what it showed rather than claim CONNECTED with a clock at 0:00.
+        assertNull(IntercomPolicy.phaseAfterTalk(sessionPhase = null))
+        assertNull(IntercomPolicy.phaseAfterTalk(sessionPhase = CallPhase.CONNECTING))
+        assertEquals(CallPhase.CONNECTED, IntercomPolicy.phaseAfterTalk(sessionPhase = CallPhase.CONNECTED))
     }
 
     // A clock that runs only when told to.

@@ -1,5 +1,7 @@
 package dev.hacompanion.panel
 
+import dev.hacompanion.panel.ui.model.CallPhase
+
 /** A panel's auto-answer settings, from its layout. */
 data class AutoAnswerSettings(val enabled: Boolean, val lingerSeconds: Int, val maxSeconds: Int) {
     companion object {
@@ -30,6 +32,17 @@ object IntercomPolicy {
      */
     fun busy(callId: String?, sessionOpen: Boolean, doorbellOnScreen: Boolean): Boolean =
         callId != null || sessionOpen || doorbellOnScreen
+
+    /**
+     * What the screen shows once Talk answers a listening call, or null to
+     * leave it as it is.
+     *
+     * CONNECTED only when the session says it is: before that the call is
+     * still coming up, and CONNECTED with a clock stuck at 0:00 is a claim
+     * the panel cannot yet make. The session's own CONNECTED shows it then.
+     */
+    fun phaseAfterTalk(sessionPhase: CallPhase?): CallPhase? =
+        if (sessionPhase == CallPhase.CONNECTED) CallPhase.CONNECTED else null
 
     /** The longest a doorbell conversation can last, talk extensions included. */
     const val DOORBELL_LONGEST_MS = 300_000L

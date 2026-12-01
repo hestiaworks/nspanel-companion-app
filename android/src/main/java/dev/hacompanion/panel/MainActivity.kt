@@ -63,6 +63,8 @@ class MainActivity : Activity() {
     private var intercomSession: IntercomSession? = null
     private var intercomCallId: String? = null
     private var intercomStartedAt = 0L
+    /** What the session last reported, before any listening is shown over it. */
+    private var intercomSessionPhase: CallPhase? = null
     private val intercomTick = object : Runnable {
         override fun run() {
             if (intercomSession == null) return
@@ -1150,7 +1152,7 @@ class MainActivity : Activity() {
                 // ordinary call, with no limit, until someone ends it.
                 if (autoAnswer.listening && !command.muted) {
                     autoAnswer.responded()
-                    dashboardView.setCall(CallPhase.CONNECTED)
+                    IntercomPolicy.phaseAfterTalk(intercomSessionPhase)?.let { dashboardView.setCall(it) }
                 }
                 intercomSession?.setMuted(command.muted)
             }
@@ -1292,6 +1294,7 @@ class MainActivity : Activity() {
             this,
             onSignal = { signal -> intercomCallId?.let { panelApiClient?.sendCallSignal(it, signal) } },
             onPhase = { phase ->
+                intercomSessionPhase = phase
                 // Connected but nobody here has tapped Talk: still listening.
                 dashboardView.setCall(
                     if (phase == CallPhase.CONNECTED && autoAnswer.listening) CallPhase.LISTENING else phase,
@@ -1332,6 +1335,7 @@ class MainActivity : Activity() {
         intercomSession = null
         intercomCallId = null
         intercomStartedAt = 0L
+        intercomSessionPhase = null
         intercomHandshake.reset()
         MicUsageTracker.setActive(this, false)
         dashboardView.setCall(CallPhase.IDLE, peer = "")
