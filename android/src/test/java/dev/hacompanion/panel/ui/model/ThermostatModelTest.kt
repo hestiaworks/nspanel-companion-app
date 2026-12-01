@@ -143,6 +143,19 @@ class ThermostatModelTest {
     }
 
     @Test
+    fun aSettingTheUnitReportsAsNullReadsAsADashNotTheWordNull() {
+        // An air conditioner that is off reports swing_mode: null; org.json's optString turns that
+        // into the text "null", which the panel showed as "Null".
+        val off = """{"hvac_modes":["off","heat","cool"],
+            "fan_modes":["auto","low"], "fan_mode": null,
+            "swing_modes":["default","full_swing"], "swing_mode": null,
+            "current_temperature":19.5,"temperature":20.0}"""
+        val model = thermostatModel(ac("heat", off), null)
+        assertEquals(listOf("FAN", "SWING"), model.attributes.map { it.label })
+        assertEquals(listOf("—", "—"), model.attributes.map { it.value })
+    }
+
+    @Test
     fun aUnitWithOnlyFanSpeedsSaysSoAndTakesTheWholeRow() {
         val fanOnly = """{"hvac_modes":["off","cool"],"fan_modes":["low","high"],
                           "fan_mode":"high","current_temperature":26.2,"temperature":23.0}"""

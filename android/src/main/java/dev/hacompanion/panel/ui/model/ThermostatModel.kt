@@ -163,20 +163,16 @@ fun thermostatModel(
         }
     }
 
-    val fan = climate.attributes.optString("fan_mode").takeIf {
-        it.isNotBlank() && climate.attributes.optJSONArray("fan_modes") != null
-    }
-    val swing = climate.attributes.optString("swing_mode").takeIf {
-        it.isNotBlank() && climate.attributes.optJSONArray("swing_modes") != null
-    }
+    val fan = setting(climate, "fan_mode", "fan_modes")
+    val swing = setting(climate, "swing_mode", "swing_modes")
     // Both share the row, so both take the short label; one on its own has the
     // width to say what it is.
     val attributes = buildList {
         if (fan != null) {
-            add(Attribute("fan_mode", if (swing != null) "FAN" else "FAN SPEED", sentenceCase(fan)))
+            add(Attribute("fan_mode", if (swing != null) "FAN" else "FAN SPEED", shown(fan)))
         }
         if (swing != null) {
-            add(Attribute("swing_mode", if (fan != null) "SWING" else "SWING MODE", sentenceCase(swing)))
+            add(Attribute("swing_mode", if (fan != null) "SWING" else "SWING MODE", shown(swing)))
         }
     }
 
@@ -268,3 +264,16 @@ fun offeredModes(reported: List<String>, chosen: List<String>): List<String> {
     val kept = chosen.filter { it in reported }
     return kept.ifEmpty { reported }
 }
+
+/**
+ * A fan or swing setting, when the entity lists options for it. "" when it reports none right now
+ * (an air conditioner that is off says null): org.json's optString would turn that into the text
+ * "null". Null when there are no options, so the cell is not drawn.
+ */
+private fun setting(climate: EntityState, key: String, optionsKey: String): String? {
+    if (climate.attributes.optJSONArray(optionsKey) == null) return null
+    if (!climate.attributes.has(key) || climate.attributes.isNull(key)) return ""
+    return climate.attributes.optString(key).trim()
+}
+
+private fun shown(value: String): String = if (value.isEmpty()) "—" else sentenceCase(value)
