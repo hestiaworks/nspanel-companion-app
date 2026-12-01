@@ -1,6 +1,7 @@
 package dev.hacompanion.panel
 
 import dev.hacompanion.panel.ui.model.CallPhase
+import org.json.JSONObject
 
 /** A panel's auto-answer settings, from its layout. */
 data class AutoAnswerSettings(val enabled: Boolean, val lingerSeconds: Int, val maxSeconds: Int) {
@@ -19,10 +20,20 @@ object IntercomPolicy {
      *
      * Only where ringing is allowed at this hour: "show without sound" means
      * no voice either, and a panel already in a call or a doorbell ring is not
-     * free to start talking over it.
+     * free to start talking over it. A test call is there to hear the ring,
+     * so it always rings.
      */
-    fun autoAnswer(settings: AutoAnswerSettings, treatment: Treatment, busy: Boolean): Boolean =
-        settings.enabled && treatment == Treatment.RING && !busy
+    fun autoAnswer(settings: AutoAnswerSettings, treatment: Treatment, busy: Boolean, test: Boolean = false): Boolean =
+        settings.enabled && treatment == Treatment.RING && !busy && !test
+
+    /**
+     * Whether a ring is Home Assistant's test call rather than a panel.
+     *
+     * It says so with "test"; integrations from before that flag send it
+     * from no panel at all, which no real call can be.
+     */
+    fun testRing(message: JSONObject): Boolean =
+        message.optBoolean("test", false) || message.optString("panel_id").isEmpty()
 
     /**
      * Whether something else has the panel's audio.

@@ -759,7 +759,7 @@ class MainActivity : Activity() {
                 },
                 onRevoked = ::handlePairingRevoked,
                 onRoster = dashboardView::setRoster,
-                onRing = { callId, name, ring, volume ->
+                onRing = { callId, name, ring, volume, test ->
                     val treatment = alertTreatment(Kind.INTERCOM)
                     if (treatment == Treatment.SUPPRESS) {
                         // Declined rather than ignored, so the caller is told
@@ -781,7 +781,7 @@ class MainActivity : Activity() {
                         // one. The doorbell has always lit the screen for its
                         // ring; this rings behind one and was never seen.
                         wakeForCall()
-                        if (IntercomPolicy.autoAnswer(settings, treatment, busy)) {
+                        if (IntercomPolicy.autoAnswer(settings, treatment, busy, test)) {
                             // Heard at once, like a voice message: the ring
                             // plays once so a voice does not start from nowhere,
                             // and this microphone stays off until Talk.

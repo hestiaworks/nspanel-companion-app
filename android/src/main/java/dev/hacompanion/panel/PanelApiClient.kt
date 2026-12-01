@@ -29,7 +29,8 @@ class PanelApiClient(
     private val onRevoked: () -> Unit = {},
     private val onHistory: (HistorySeries) -> Unit = {},
     private val onRoster: (List<IntercomPeer>) -> Unit = {},
-    private val onRing: (String, String, String, Int) -> Unit = { _, _, _, _ -> },
+    /** Call id, caller's name, ring, volume, and whether it is the test call. */
+    private val onRing: (String, String, String, Int, Boolean) -> Unit = { _, _, _, _, _ -> },
     private val onCalling: (String) -> Unit = {},
     private val onCallAnswered: (String) -> Unit = {},
     private val onCallSignal: (String, String) -> Unit = { _, _ -> },
@@ -195,6 +196,7 @@ class PanelApiClient(
                         message.optString("name").ifBlank { message.optString("panel_id") },
                         message.optString("ring", "off"),
                         message.optInt("ring_volume", 70),
+                        IntercomPolicy.testRing(message),
                     )
                 }
                 "intercom_calling" -> handler.post { onCalling(message.optString("call_id")) }

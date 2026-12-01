@@ -32,6 +32,20 @@ class IntercomAutoAnswerTest {
         assertFalse(IntercomPolicy.autoAnswer(on, Treatment.RING, busy = true))
     }
 
+    @Test fun `a test call always rings`() {
+        // The editor's test call is there to hear the ring; answered, it
+        // only flashed LISTENING at nobody.
+        assertFalse(IntercomPolicy.autoAnswer(on, Treatment.RING, busy = false, test = true))
+    }
+
+    @Test fun `a ring is a test when it says so, or comes from no panel`() {
+        assertTrue(IntercomPolicy.testRing(JSONObject("""{"call_id": "c", "panel_id": "", "name": "Test call", "test": true}""")))
+        // Integrations before the flag: the test call is the ring from no panel.
+        assertTrue(IntercomPolicy.testRing(JSONObject("""{"call_id": "c", "panel_id": "", "name": "Test call"}""")))
+        assertFalse(IntercomPolicy.testRing(JSONObject("""{"call_id": "c", "panel_id": "office", "name": "Office"}""")))
+        assertFalse(IntercomPolicy.testRing(JSONObject("""{"call_id": "c", "panel_id": "office", "test": false}""")))
+    }
+
     @Test fun `talk shows connected only once the call really is`() {
         // Talk before the connection is up: the reply is taken, but the screen
         // keeps what it showed rather than claim CONNECTED with a clock at 0:00.
