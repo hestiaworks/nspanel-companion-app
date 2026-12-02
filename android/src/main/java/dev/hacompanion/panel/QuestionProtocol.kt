@@ -34,7 +34,7 @@ data class Cleared(val tag: String, val result: String?)
  */
 object QuestionProtocol {
     private const val MAX_BUTTONS = 3
-    private val STYLES = setOf("normal", "primary", "danger")
+    private val STYLES = setOf("normal", "primary", "destructive")
 
     fun buttons(data: JSONObject): List<NotificationButton> {
         val array = data.optJSONArray("actions") ?: return emptyList()

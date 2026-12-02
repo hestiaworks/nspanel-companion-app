@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** One answer a question offers. [style] is "normal", "primary" or "danger". */
+/** One answer a question offers. [style] is "normal", "primary" or "destructive". */
 data class NotificationButton(val action: String, val title: String, val style: String)
 
 /** One notification as the panel keeps it. */

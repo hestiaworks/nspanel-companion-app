@@ -28,8 +28,9 @@ class NotificationCenterTest {
         set(value) { clock.now = value }
     private fun runScheduled(ms: Long) = clock.advance(ms)
 
-    private fun center(idleCloseMs: Long? = null) = NotificationCenter(
+    private fun center(idleCloseMs: Long? = null, repeat: RepeatPlan? = null) = NotificationCenter(
         store, { _, s, sc, ph -> showing = s; screen = sc; phases = ph }, { played += it.id },
+        repeatPlan = { if (it.important) repeat else null },
         schedule = clock::schedule, idleCloseMs = { idleCloseMs },
         now = { clock.now }, send = { _, _, action -> sent += action; connected },
     )
@@ -40,7 +41,7 @@ class NotificationCenterTest {
 
     private fun question(id: String, until: Long? = null, tag: String = "t") = PanelNotification(
         id = id, title = id, message = "m", important = true, at = 0L, tag = tag,
-        buttons = listOf(NotificationButton("KEEP", "Keep on", "primary"), NotificationButton("OFF", "Turn off", "danger")),
+        buttons = listOf(NotificationButton("KEEP", "Keep on", "primary"), NotificationButton("OFF", "Turn off", "destructive")),
         countdownUntilMs = until, countdownLabel = until?.let { "Turns off in" },
     )
 
@@ -164,6 +165,22 @@ class NotificationCenterTest {
     @Test fun `still on screen until the minute after time is up has passed`() {
         now = 0; center.receive(question("q", until = 5_000), Treatment.RING); runScheduled(64_999)
         assertEquals("q", (showing as Showing.Sheet).item.id)
+    }
+
+    @Test fun `a question stops ringing again once its time is up`() {
+        now = 0
+        center(repeat = RepeatPlan(everyMs = 2_000, times = 0)).receive(question("q", until = 5_000), Treatment.RING)
+        repeat(2) { runScheduled(2_000) }; assertEquals(listOf("q", "q", "q"), played)
+        repeat(10) { runScheduled(2_000) }; assertEquals(listOf("q", "q", "q"), played)
+        assertEquals("q", (showing as Showing.Sheet).item.id)
+    }
+
+    @Test fun `a newer sheet with the same tag takes the older one's place in the queue`() {
+        center.receive(note("a", important = true).copy(tag = "door"), Treatment.RING)
+        center.receive(note("b", important = true).copy(tag = "door"), Treatment.RING)
+        assertEquals(Showing.Sheet(note("b", important = true).copy(tag = "door"), 1, 1), showing)
+        center.answerSheet("b", read = true)
+        assertNull(showing)
     }
 
     @Test fun `a question delivered after its time went by goes straight to the list`() {

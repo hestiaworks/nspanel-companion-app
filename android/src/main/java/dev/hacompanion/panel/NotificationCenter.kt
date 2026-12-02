@@ -136,6 +136,10 @@ class NotificationCenter(
         }
     }
 
+    /** Its countdown has run out: the buttons are off, and it rings no more. */
+    private fun timeUp(item: PanelNotification): Boolean =
+        item.countdownUntilMs?.let { now() >= it } ?: false
+
     /** A minute past its countdown; never for a question without one. */
     private fun timeOver(item: PanelNotification): Boolean =
         item.countdownUntilMs?.let { now() >= it + TIMES_UP_MS } ?: false
@@ -172,7 +176,7 @@ class NotificationCenter(
     override fun answerAction(id: String, action: String) {
         val item = store.find(id) ?: return
         if (!item.isQuestion || item.result != null || item.buttons.none { it.action == action }) return
-        if (item.countdownUntilMs?.let { now() >= it } == true) return
+        if (timeUp(item)) return
         val phase = phases[id] ?: QuestionPhase.Open
         if (phase != QuestionPhase.Open && phase != QuestionPhase.Failed) return
         if (send(id, item.tag, action)) {
@@ -392,10 +396,12 @@ class NotificationCenter(
      *
      * A sheet that leaves the screen — GOT IT, LATER, deleted — takes its
      * cycle with it; the next sheet starts its own. So does a question once
-     * it is answered, though its result is still on screen.
+     * it is answered, though its result is still on screen, or once its time
+     * is up, though "Time's up" is.
      */
     private fun syncRepeats(restart: Boolean = false) {
-        val sheet = (queue.showing() as? Showing.Sheet)?.takeUnless { phases[it.item.id] is QuestionPhase.Closing }
+        val sheet = (queue.showing() as? Showing.Sheet)
+            ?.takeUnless { phases[it.item.id] is QuestionPhase.Closing || timeUp(it.item) }
         val id = sheet?.item?.id
         if (!restart && id == repeating) return
         cancelRepeat?.invoke()
@@ -410,7 +416,7 @@ class NotificationCenter(
     private fun repeatLater(item: PanelNotification, plan: RepeatPlan) {
         cancelRepeat = schedule(plan.everyMs) {
             cancelRepeat = null
-            if (repeating != item.id) return@schedule
+            if (repeating != item.id || timeUp(item)) return@schedule
             play(item)
             repeatsDone += 1
             if (plan.times == 0 || repeatsDone < plan.times) repeatLater(item, plan)

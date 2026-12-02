@@ -131,12 +131,14 @@ class NotificationStoreTest {
     @Test
     fun `buttons countdown and result survive a restart`() {
         val m = InMemoryStorage(); val s = NotificationStore(m)
-        s.add(note("n1").copy(tag = "t", buttons = listOf(NotificationButton("KEEP", "Keep on", "primary")),
+        s.add(note("n1").copy(tag = "t", buttons = listOf(NotificationButton("KEEP", "Keep on", "primary"),
+            NotificationButton("OFF", "Turn off", "destructive")),
             countdownUntilMs = 1_000L, countdownLabel = "AC turns off in"))
         s.markAnswered("n1", "Keep on · answered on Kitchen panel")
         val back = NotificationStore(m).find("n1")!!
         assertEquals(listOf("KEEP", "Keep on · answered on Kitchen panel", true),
             listOf(back.buttons[0].action, back.result, back.read))
+        assertEquals(listOf("primary", "destructive"), back.buttons.map { it.style })
         assertEquals(listOf<Any?>("t", 1_000L, "AC turns off in", true),
             listOf(back.tag, back.countdownUntilMs, back.countdownLabel, back.isQuestion))
     }

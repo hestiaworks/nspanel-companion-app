@@ -50,12 +50,18 @@ class QuestionProtocolTest {
     fun `a style this build does not know is normal and a fourth button is dropped`() {
         val data = JSONObject("""{"actions":[
             {"action":"A","title":"One","style":"loud"},
-            {"action":"B","title":"Two","style":"danger"},
+            {"action":"B","title":"Two","style":"destructive"},
             {"action":"C","title":"Three"},
             {"action":"D","title":"Four","style":"primary"}]}""")
         val buttons = QuestionProtocol.buttons(data)
         assertEquals(listOf("A", "B", "C"), buttons.map { it.action })
-        assertEquals(listOf("normal", "danger", "normal"), buttons.map { it.style })
+        assertEquals(listOf("normal", "destructive", "normal"), buttons.map { it.style })
+    }
+
+    @Test
+    fun `danger is not a style the integration sends, so it is normal`() {
+        val data = JSONObject("""{"actions":[{"action":"A","title":"One","style":"danger"}]}""")
+        assertEquals(listOf("normal"), QuestionProtocol.buttons(data).map { it.style })
     }
 
     @Test
