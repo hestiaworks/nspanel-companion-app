@@ -173,8 +173,10 @@ object LinkPolicy {
      * often it is asked to reconnect; an app that did not create the network
      * cannot re-enable it either. Toggling the radio is what is left. It is
      * done when the network reads as parked, on every second attempt in case
-     * that could not be read, and whenever the radio is found off mid-spell,
-     * which is a toggle that did not finish.
+     * that could not be read, and whenever the radio is found off mid-spell.
+     * The tracker only lets a spell run on with the radio off when this app
+     * switched it off, so that last case is a toggle of ours that did not
+     * finish, never a person's choice.
      *
      * [attempt] counts from one. [temporarilyDisabled] is null when Android
      * would not say.
@@ -182,6 +184,32 @@ object LinkPolicy {
     fun lostAction(attempt: Int, temporarilyDisabled: Boolean?, radioOn: Boolean): LostAction =
         if (!radioOn || temporarilyDisabled == true || attempt % 2 == 0) LostAction.TOGGLE
         else LostAction.RECONNECT
+
+    /**
+     * Whether an attempt goes into the health journal.
+     *
+     * The journal keeps 120 entries, and an attempt every two minutes that
+     * lists every saved network would push out everything else in a long
+     * outage. The first five say what the outage looked like; every tenth
+     * after that says it is still going on.
+     */
+    fun journalAttempt(attempt: Int): Boolean = attempt <= 5 || attempt % 10 == 0
+
+    /**
+     * Whether Android has parked the network that matters, or null if unknown.
+     *
+     * [statuses] maps each saved network's id to whether it is temporarily
+     * disabled, null where that could not be read. The network that matters
+     * is the one the panel was last connected to: an old one out of range
+     * may be parked too, and toggling the radio over it achieves nothing.
+     * When the last network is not known, or not among those saved, any
+     * parked network counts, which is the best guess left.
+     */
+    fun parked(statuses: Map<Int, Boolean?>, lastNetworkId: Int?): Boolean? {
+        if (lastNetworkId != null && statuses.containsKey(lastNetworkId)) return statuses[lastNetworkId]
+        val readable = statuses.values.filterNotNull()
+        return if (readable.isEmpty()) null else readable.any { it }
+    }
 
     /** What to record when a lost link comes back. */
     fun backAfterLost(lostForMs: Long, attempts: Int): String {
@@ -217,7 +245,16 @@ class LostLinkTracker {
     /** Whether a spell of having no link is under way. */
     val isLost: Boolean get() = lost
 
-    fun observe(condition: LinkCondition, now: Long, layout: DashboardLayout): Step {
+    /**
+     * [ourToggle] is whether this app is the one that switched the radio
+     * off, which decides what a radio found off means.
+     */
+    fun observe(
+        condition: LinkCondition,
+        now: Long,
+        layout: DashboardLayout,
+        ourToggle: Boolean = false,
+    ): Step {
         when (condition) {
             LinkCondition.LOST -> if (!lost) {
                 lost = true
@@ -226,11 +263,20 @@ class LostLinkTracker {
                 attempts = 0
                 return Step.None
             }
-            // The radio is off for a few seconds in the middle of a toggle.
-            // A spell that is under way carries on through it, so that a look
-            // landing there neither ends it nor starts the count again; with
-            // no spell under way, someone turned WiFi off and it is not ours.
-            LinkCondition.OFF -> if (!lost) return Step.None
+            // The radio is off for a few seconds in the middle of our own
+            // toggle, and a spell carries on through that, so a look landing
+            // there neither ends it nor starts the count again. Off for any
+            // other reason, a person turned WiFi off: that ends the spell, and
+            // the panel does not quietly switch it back on.
+            LinkCondition.OFF -> {
+                if (!lost) return Step.None
+                if (!ourToggle) {
+                    lost = false
+                    attempts = 0
+                    lastAttempt = 0L
+                    return Step.None
+                }
+            }
             LinkCondition.POOR, LinkCondition.GOOD -> {
                 if (!lost) return Step.None
                 lost = false

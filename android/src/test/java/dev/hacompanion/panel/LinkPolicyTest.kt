@@ -193,12 +193,26 @@ class LinkPolicyTest {
      * look that lands there must not count as the link coming back.
      */
     @Test
-    fun `a radio switched off during a lost spell does not end it`() {
+    fun `a radio this app switched off during a lost spell does not end it`() {
         val tracker = LostLinkTracker()
         tracker.observe(LinkCondition.LOST, 0, layout())
         tracker.observe(LinkCondition.LOST, minute, layout())
-        assertEquals(LostLinkTracker.Step.None, tracker.observe(LinkCondition.OFF, minute + 1_000, layout()))
-        assertEquals(LostLinkTracker.Step.Attempt(2), tracker.observe(LinkCondition.OFF, 3 * minute, layout()))
+        assertEquals(LostLinkTracker.Step.None, tracker.observe(LinkCondition.OFF, minute + 1_000, layout(), ourToggle = true))
+        assertEquals(LostLinkTracker.Step.Attempt(2), tracker.observe(LinkCondition.OFF, 3 * minute, layout(), ourToggle = true))
+    }
+
+    /**
+     * Someone switched WiFi off on purpose in the middle of an outage. That
+     * is their choice, and the panel must not quietly undo it.
+     */
+    @Test
+    fun `a radio a person switched off ends the lost spell and nothing is done`() {
+        val tracker = LostLinkTracker()
+        tracker.observe(LinkCondition.LOST, 0, layout())
+        tracker.observe(LinkCondition.LOST, minute, layout())
+        assertEquals(LostLinkTracker.Step.None, tracker.observe(LinkCondition.OFF, 3 * minute, layout(), ourToggle = false))
+        assertFalse(tracker.isLost)
+        assertEquals(LostLinkTracker.Step.None, tracker.observe(LinkCondition.OFF, 30 * minute, layout(), ourToggle = false))
     }
 
     @Test
@@ -241,5 +255,38 @@ class LinkPolicyTest {
         val tracker = LostLinkTracker()
         tracker.observe(LinkCondition.LOST, 0, layout())
         assertEquals(LostLinkTracker.Step.None, tracker.observe(LinkCondition.GOOD, 30_000, layout()))
+    }
+
+    /**
+     * The health journal keeps 120 entries. An attempt every two minutes,
+     * each listing every saved network, would push out everything else in a
+     * long outage, so after the first five only every tenth is written.
+     */
+    @Test
+    fun `the first five attempts and every tenth after are journalled`() {
+        val journalled = (1..40).filter(LinkPolicy::journalAttempt)
+        assertEquals(listOf(1, 2, 3, 4, 5, 10, 20, 30, 40), journalled)
+    }
+
+    /**
+     * An old network out of range can be parked as well, and toggling the
+     * radio over it achieves nothing. The one that matters is the network
+     * the panel was last on.
+     */
+    @Test
+    fun `parked is judged by the network the panel was last on`() {
+        val statuses = mapOf(1 to false, 2 to true, 3 to null)
+        assertEquals(false, LinkPolicy.parked(statuses, lastNetworkId = 1))
+        assertEquals(true, LinkPolicy.parked(statuses, lastNetworkId = 2))
+        assertEquals(null, LinkPolicy.parked(statuses, lastNetworkId = 3))
+    }
+
+    @Test
+    fun `with the last network unknown any parked network counts`() {
+        assertEquals(true, LinkPolicy.parked(mapOf(1 to false, 2 to true), lastNetworkId = null))
+        assertEquals(true, LinkPolicy.parked(mapOf(1 to false, 2 to true), lastNetworkId = 9))
+        assertEquals(false, LinkPolicy.parked(mapOf(1 to false, 2 to null), lastNetworkId = null))
+        assertEquals(null, LinkPolicy.parked(mapOf(1 to null), lastNetworkId = null))
+        assertEquals(null, LinkPolicy.parked(emptyMap(), lastNetworkId = null))
     }
 }

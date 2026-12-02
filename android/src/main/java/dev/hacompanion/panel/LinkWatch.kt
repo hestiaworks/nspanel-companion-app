@@ -37,6 +37,29 @@ class LinkWatch(context: Context) {
     private val lost = LostLinkTracker()
     private val handler = Handler(Looper.getMainLooper())
 
+    /**
+     * Where a toggle in progress is written down.
+     *
+     * A process that dies in the seconds between switching the radio off
+     * and on again — a crash, or the updater installing a new APK — would
+     * otherwise leave WiFi off for good: the next process sees a radio that
+     * is off and no outage it knows of, which is exactly what a person
+     * switching WiFi off looks like. So the intent is committed before the
+     * radio goes off, and whoever finds it still there finishes the job.
+     */
+    private val store = context.applicationContext.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+
+    /** True only during this process's own off-and-on, between the two calls. */
+    private var toggling = false
+
+    /**
+     * The saved network the panel was last connected to, if known.
+     *
+     * Kept across restarts because the moment it is needed — a lost link —
+     * is when it can no longer be read from the radio.
+     */
+    private var lastNetworkId: Int? = store.getInt(LAST_NETWORK, -1).takeIf { it != -1 }
+
     /** The signal as it reads now, or null if it cannot be read. */
     val rssi: Int? get() = runCatching { wifi?.connectionInfo?.rssi }.getOrNull()
 
@@ -77,6 +100,7 @@ class LinkWatch(context: Context) {
         onBack: (String) -> Unit = {},
     ) {
         val manager = wifi ?: return
+        val recovered = recoverInterruptedToggle()?.also(onRecord) != null
         val info = runCatching { manager.connectionInfo }.getOrNull()
         val radioOn = runCatching { manager.isWifiEnabled }.getOrDefault(true)
         val now = SystemClock.elapsedRealtime()
@@ -88,7 +112,11 @@ class LinkWatch(context: Context) {
             rssiDbm = info?.rssi ?: LinkPolicy.NO_SIGNAL_DBM,
         )
 
-        when (val step = lost.observe(condition, now, layout)) {
+        if (condition == LinkCondition.GOOD || condition == LinkCondition.POOR) rememberNetwork(info?.networkId)
+
+        // A radio found off is ours only during our own toggle, or when an
+        // interrupted one was just finished; otherwise a person switched it.
+        when (val step = lost.observe(condition, now, layout, ourToggle = toggling || recovered)) {
             is LostLinkTracker.Step.Attempt -> attemptLost(step.number, radioOn, info?.supplicantState, onRecord)
             is LostLinkTracker.Step.Back -> {
                 val message = LinkPolicy.backAfterLost(step.lostForMs, step.attempts)
@@ -149,28 +177,57 @@ class LinkWatch(context: Context) {
         val saved = savedNetworkStatus()
         // Unknown unless at least one network's status could actually be
         // read: a list of failed reflections says nothing either way.
-        val parked = saved?.mapNotNull { it.selection }?.takeIf { it.isNotEmpty() }
-            ?.any { it.temporarilyDisabled }
+        val parked = saved?.let { networks ->
+            LinkPolicy.parked(networks.associate { it.networkId to it.selection?.temporarilyDisabled }, lastNetworkId)
+        }
         val action = LinkPolicy.lostAction(number, parked, radioOn)
         val seen = saved?.takeIf { it.isNotEmpty() }?.joinToString("; ") { it.describe() }
             ?: if (saved == null) "saved network status unreadable" else "no saved networks"
         val message = "WiFi lost: attempt $number, ${action.name.lowercase()}; " +
             "radio ${if (radioOn) "on" else "off"}, supplicant ${state ?: "unknown"}; $seen"
         Log.w(TAG, message)
-        onRecord(message)
+        if (LinkPolicy.journalAttempt(number)) onRecord(message)
         when (action) {
             LostAction.RECONNECT -> runCatching { wifi?.reconnect() }
                 .onFailure { onRecord("WiFi reconnect failed: ${it.javaClass.simpleName}") }
             LostAction.TOGGLE -> {
+                // Committed, not applied: it has to be on disk before the
+                // radio goes off, or a death in between leaves nothing behind.
+                store.edit().putBoolean(TOGGLE_PENDING, true).commit()
+                toggling = true
                 val off = runCatching { wifi?.setWifiEnabled(false) }.getOrNull()
                 // Three seconds lets the supplicant actually go down; turning
                 // it straight back on can be folded into a no-op.
                 handler.postDelayed({
                     val on = runCatching { wifi?.setWifiEnabled(true) }.getOrNull()
+                    store.edit().putBoolean(TOGGLE_PENDING, false).commit()
+                    toggling = false
                     if (off != true || on != true) onRecord("WiFi toggle: off=$off on=$on")
                 }, TOGGLE_OFF_MS)
             }
         }
+    }
+
+    /**
+     * Finish a toggle that an earlier process started and did not live to end.
+     *
+     * Called when the app starts and on every look. Returns what to journal
+     * when it did something, or null. Never during this process's own toggle,
+     * whose radio is meant to be off for those few seconds.
+     */
+    fun recoverInterruptedToggle(): String? {
+        if (toggling || !store.getBoolean(TOGGLE_PENDING, false)) return null
+        val on = runCatching { wifi?.setWifiEnabled(true) }.getOrNull()
+        store.edit().putBoolean(TOGGLE_PENDING, false).commit()
+        val message = "WiFi turned back on after an interrupted toggle" + if (on == true) "" else " (setWifiEnabled=$on)"
+        Log.w(TAG, message)
+        return message
+    }
+
+    private fun rememberNetwork(networkId: Int?) {
+        if (networkId == null || networkId == -1 || networkId == lastNetworkId) return
+        lastNetworkId = networkId
+        store.edit().putInt(LAST_NETWORK, networkId).apply()
     }
 
     /**
@@ -183,7 +240,9 @@ class LinkWatch(context: Context) {
      */
     private fun savedNetworkStatus(): List<SavedNetwork>? = runCatching {
         val configs = wifi?.configuredNetworks ?: return@runCatching null
-        configs.map { config -> SavedNetwork(config.SSID.orEmpty().trim('"'), selectionStatus(config)) }
+        configs.map { config ->
+            SavedNetwork(config.networkId, config.SSID.orEmpty().trim('"'), selectionStatus(config))
+        }
     }.getOrNull()
 
     private fun selectionStatus(config: WifiConfiguration): Selection? = runCatching {
@@ -198,7 +257,7 @@ class LinkWatch(context: Context) {
 
     private data class Selection(val temporarilyDisabled: Boolean, val status: String?, val reason: String?)
 
-    private data class SavedNetwork(val ssid: String, val selection: Selection?) {
+    private data class SavedNetwork(val networkId: Int, val ssid: String, val selection: Selection?) {
         fun describe(): String = when (selection) {
             null -> "$ssid: status unknown"
             else -> "$ssid: ${selection.status ?: "?"} (${selection.reason ?: "?"})"
@@ -223,5 +282,8 @@ class LinkWatch(context: Context) {
     private companion object {
         const val TAG = "NSPanelLink"
         const val TOGGLE_OFF_MS = 3_000L
+        const val STORE = "link_watch"
+        const val TOGGLE_PENDING = "toggle_pending"
+        const val LAST_NETWORK = "last_network_id"
     }
 }

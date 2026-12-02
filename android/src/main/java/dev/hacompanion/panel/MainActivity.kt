@@ -233,6 +233,9 @@ class MainActivity : Activity() {
         weatherCacheStore = WeatherCacheStore(filesDir)
         healthJournal = HealthJournal(this)
         healthJournal.record("app", "Application started")
+        // Before anything else touches the network: a toggle the previous
+        // process began and did not finish has left WiFi switched off.
+        linkWatch.recoverInterruptedToggle()?.let { healthJournal.record("link", it) }
         deviceDiagnosticSnapshot = DeviceDiagnostics.createReport(this)
         applyDebugProvisioning(intent)
         requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -1570,7 +1573,10 @@ class MainActivity : Activity() {
      */
     private fun checkLink() {
         reportLinkOccasionally()
-        val layout = layoutStore.loadOrNull() ?: return
+        // A freshly paired panel has no layout yet, and still has to find its
+        // way back onto a network it loses; the defaults do that, and leave
+        // the poor-signal reconnect off.
+        val layout = layoutStore.loadOrNull() ?: DashboardLayout.default()
         linkWatch.check(
             layout,
             onGivingUp = { message ->

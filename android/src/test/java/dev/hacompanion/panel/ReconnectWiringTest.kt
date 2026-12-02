@@ -38,4 +38,27 @@ class ReconnectWiringTest {
     fun `the heartbeat has a ceiling on every call`() {
         assertTrue(source("PanelSyncClient.kt").contains("callTimeout(30, TimeUnit.SECONDS)"))
     }
+
+    /**
+     * A process that dies between switching WiFi off and on again — a crash,
+     * or the updater installing a new APK — would otherwise leave the radio
+     * off for good, since the next process cannot tell that apart from a
+     * person's choice. The intent is written down first and honoured on start.
+     */
+    @Test
+    fun `an interrupted toggle is finished when the app starts`() {
+        val watch = source("LinkWatch.kt")
+        assertTrue("LinkWatch no longer persists the toggle", watch.contains(".commit()"))
+        assertTrue("LinkWatch no longer recovers an interrupted toggle", watch.contains("fun recoverInterruptedToggle"))
+        assertTrue(
+            "MainActivity no longer recovers an interrupted toggle on start",
+            source("MainActivity.kt").contains("linkWatch.recoverInterruptedToggle()"),
+        )
+    }
+
+    /** A freshly paired panel has no layout yet and must still rejoin a lost network. */
+    @Test
+    fun `the link is watched with the defaults before any layout arrives`() {
+        assertTrue(source("MainActivity.kt").contains("layoutStore.loadOrNull() ?: DashboardLayout.default()"))
+    }
 }
