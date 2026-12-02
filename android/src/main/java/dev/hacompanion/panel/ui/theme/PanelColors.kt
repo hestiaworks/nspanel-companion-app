@@ -52,6 +52,11 @@ data class PanelColors(
     /** The two mic-dot states, lifted from PanelStatusView. */
     val micActive: Color,
     val micIdle: Color,
+    /** The status-strip outage pill: orange while it is ahead, red once it is near or here. */
+    val outageOrange: Color,
+    val outageRed: Color,
+    /** Ink on either pill. */
+    val onOutage: Color,
 )
 
 val darkPanelColors = PanelColors(
@@ -73,6 +78,9 @@ val darkPanelColors = PanelColors(
     warm = Color(0xFFFF7A3D),
     micActive = Color(0xFF34C759),
     micIdle = Color(0xFFFF9500),
+    outageOrange = Color(0xFFFF9500),
+    outageRed = Color(0xFFD24A3F),
+    onOutage = Color(0xFF0E1012),
 )
 
 val lightPanelColors = PanelColors(
@@ -93,6 +101,12 @@ val lightPanelColors = PanelColors(
     warm = Color(0xFFD2551A),
     micActive = Color(0xFF34C759),
     micIdle = Color(0xFFFF9500),
+    // The canvas draws the pill on dark only. The fills are saturated enough to
+    // stand on either canvas, and the dark ink is what keeps them legible, so
+    // light reuses the same three values rather than inventing others.
+    outageOrange = Color(0xFFFF9500),
+    outageRed = Color(0xFFD24A3F),
+    onOutage = Color(0xFF0E1012),
 )
 
 val LocalPanelColors = staticCompositionLocalOf { lightPanelColors }

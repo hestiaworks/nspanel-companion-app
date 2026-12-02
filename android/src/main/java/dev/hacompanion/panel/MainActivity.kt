@@ -774,8 +774,7 @@ class MainActivity : Activity() {
                 // Every panel closes the question, whichever one answered it.
                 onNotificationAnswered = notifications::applyAnswered,
                 onNotificationCleared = notifications::applyCleared,
-                // B4: dashboardView.setBackupPower.
-                onBackupPower = { _ -> },
+                onBackupPower = dashboardView::setBackupPower,
                 onRevoked = ::handlePairingRevoked,
                 onRoster = dashboardView::setRoster,
                 onRing = ring@{ callId, name, ring, volume, test ->

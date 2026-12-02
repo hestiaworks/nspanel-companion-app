@@ -376,4 +376,13 @@ class DashboardLayoutTest {
             ).wifiLostEveryMinutes)
         }
     }
+
+    @Test
+    fun outagePillDefaultsOnAndRoundTrips() {
+        val absent = DashboardLayout.parse("""{"schema_version":1,"revision":"r","pages":[{"id":"main","widgets":[]}]}""")
+        assertTrue(absent.showOutagePill)
+        val off = DashboardLayout.parse("""{"schema_version":1,"revision":"r","show_outage_pill":false,"pages":[{"id":"main","widgets":[]}]}""")
+        assertFalse(off.showOutagePill)
+        assertFalse(DashboardLayout.parse(off.toJson().toString()).showOutagePill)
+    }
 }

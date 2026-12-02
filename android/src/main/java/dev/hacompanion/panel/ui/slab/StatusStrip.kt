@@ -23,6 +23,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.hacompanion.panel.NotificationBadge
 import dev.hacompanion.panel.ui.components.PanelText
+import dev.hacompanion.panel.ui.model.OutagePill
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Path
 import dev.hacompanion.panel.ui.notify.Bell
 import dev.hacompanion.panel.ui.theme.LocalPanelColors
 import dev.hacompanion.panel.ui.theme.LocalPanelSize
@@ -41,6 +44,8 @@ import dev.hacompanion.panel.ui.theme.LocalPanelType
 @Composable
 fun StatusStrip(
     time: String,
+    /** After the clock; the strip draws the bolt, [OutagePill.text] is the words. */
+    outage: OutagePill? = null,
     micActive: Boolean?,
     pages: Int,
     current: Int,
@@ -94,6 +99,10 @@ fun StatusStrip(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PanelText(time, type.clock, semibold = true)
+            if (outage != null) {
+                if (time.isNotEmpty()) Box(Modifier.width(14.dp))
+                OutageChip(outage)
+            }
             Box(Modifier.weight(1f))
             when (badge) {
                 NotificationBadge.None -> Unit
@@ -138,5 +147,33 @@ fun StatusStrip(
                     .background(if (index == page) colors.accent else colors.line)
             )
         }
+    }
+}
+
+/**
+ * 24 px stadium, 14 px bolt, 15/700 text. Orange while the cut is ahead,
+ * red once it is within the hour or here.
+ */
+@Composable
+private fun OutageChip(outage: OutagePill) {
+    val colors = LocalPanelColors.current
+    Row(
+        Modifier.height(24.dp)
+            .background(if (outage.urgent) colors.outageRed else colors.outageOrange, RoundedCornerShape(999.dp))
+            .padding(start = 7.dp, end = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Canvas(Modifier.size(14.dp)) {
+            // The canvas's 24-unit bolt.
+            val k = size.width / 24f
+            val bolt = Path().apply {
+                moveTo(13.5f * k, 2f * k); lineTo(4.5f * k, 13.5f * k); lineTo(11f * k, 13.5f * k)
+                lineTo(9.5f * k, 22f * k); lineTo(19.5f * k, 9.5f * k); lineTo(13f * k, 9.5f * k)
+                close()
+            }
+            drawPath(bolt, colors.onOutage)
+        }
+        PanelText(outage.text, 15.sp, bold = true, color = colors.onOutage, lineHeight = 15.sp)
     }
 }

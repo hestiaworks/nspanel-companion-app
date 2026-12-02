@@ -370,6 +370,11 @@ class PanelDashboardView(
      * letting an arriving series set the selection overwrote whatever the
      * panel remembered before the page had even been drawn.
      */
+    /** Entity ids by role; the entities themselves arrive with the other states. */
+    fun setBackupPower(roles: Map<String, String>) {
+        ui.backupPower = roles
+    }
+
     fun setRoster(peers: List<dev.hacompanion.panel.ui.model.IntercomPeer>) {
         ui.roster = peers
     }
@@ -569,6 +574,7 @@ class PanelDashboardView(
         ui.sidecarRevision += 1
         ui.showClock = layout.showClock
         ui.showMic = layout.showMicIndicator
+        ui.showOutagePill = layout.showOutagePill
         ui.micLingerSeconds = layout.micIndicatorLingerSeconds
     }
 

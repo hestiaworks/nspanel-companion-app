@@ -50,6 +50,7 @@ import dev.hacompanion.panel.ui.components.PanelText
 import dev.hacompanion.panel.ui.model.pageCells
 import dev.hacompanion.panel.ui.model.CONTROL_WIDGETS
 import dev.hacompanion.panel.ui.model.CallPhase
+import dev.hacompanion.panel.ui.model.outagePill
 import dev.hacompanion.panel.ui.model.HistorySeries
 import dev.hacompanion.panel.ui.model.IntercomPeer
 import dev.hacompanion.panel.ui.model.controlCard
@@ -92,7 +93,14 @@ class DashboardUiState {
     var timezone: TimeZone by mutableStateOf(TimeZone.getDefault())
     var showClock by mutableStateOf(true)
     var showMic by mutableStateOf(true)
+    var showOutagePill by mutableStateOf(true)
+
+    /** Backup power's entity ids by role; empty when it is not installed. */
+    var backupPower by mutableStateOf<Map<String, String>>(emptyMap())
     var micLingerSeconds by mutableStateOf(15)
+
+    /** Whether the pill may show at all: wanted by the layout, and Backup power is there. */
+    val outagePillOn: Boolean get() = showOutagePill && backupPower.isNotEmpty()
 
     /**
      * Bumped when schedules or timers change. Neither lives in the entity map,
@@ -192,8 +200,10 @@ fun DashboardRoot(
             // for administration now that a grid page has no header to press.
             // It is also the way to the notification list, so it stays while
             // there is anything in it even on a panel set to show neither.
-            if (ui.showClock || ui.showMic || ui.notifications.isNotEmpty()) {
-                PanelStatusStrip(ui, actions::openAdmin, actions::openNotifications)
+            // The outage pill is worth the strip too: it is the one thing on it
+            // that cannot wait for someone to open a list.
+            if (ui.showClock || ui.showMic || ui.notifications.isNotEmpty() || ui.outagePillOn) {
+                PanelStatusStrip(ui, entities, actions::openAdmin, actions::openNotifications)
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
             val screen = ui.notificationScreen
@@ -258,7 +268,7 @@ fun DashboardRoot(
  * whole strip is one recomposition a second and nothing is laid out twice.
  */
 @Composable
-private fun PanelStatusStrip(ui: DashboardUiState, onLongPress: () -> Unit, onOpenList: () -> Unit) {
+private fun PanelStatusStrip(ui: DashboardUiState, entities: Map<String, EntityState>, onLongPress: () -> Unit, onOpenList: () -> Unit) {
     val context = LocalContext.current
     var elapsed by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
     var micActive by remember { mutableStateOf(false) }
@@ -269,7 +279,16 @@ private fun PanelStatusStrip(ui: DashboardUiState, onLongPress: () -> Unit, onOp
             delay(1_000)
         }
     }
+    // Read on the strip's own tick, so orange turns red and the next window
+    // takes over without the rest of the dashboard recomposing.
+    val outage = if (ui.outagePillOn) {
+        outagePill(
+            entities[ui.backupPower["state"]], entities[ui.backupPower["queue"]],
+            ui.serverTimeMs + (elapsed - ui.syncedAtElapsedMs).coerceAtLeast(0), ui.timezone,
+        )
+    } else null
     StatusStrip(
+        outage = outage,
         time = if (ui.showClock) {
             panelTime(ui.serverTimeMs, ui.syncedAtElapsedMs, elapsed, ui.timezone)
         } else "",

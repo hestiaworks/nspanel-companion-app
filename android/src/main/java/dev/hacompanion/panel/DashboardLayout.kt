@@ -13,6 +13,7 @@ data class DashboardLayout(
     val keepScreenOn: Boolean = false,
     val showClock: Boolean = true,
     val showMicIndicator: Boolean = true,
+    val showOutagePill: Boolean = true,
     val micIndicatorLingerSeconds: Int = 15,
     val themeMode: String = "light",
     val themeDark: Boolean = false,
@@ -121,6 +122,7 @@ data class DashboardLayout(
         .put("notifications", notifications.toJson())
         .put("show_clock", showClock)
         .put("show_mic_indicator", showMicIndicator)
+        .put("show_outage_pill", showOutagePill)
         .put("mic_indicator_linger_seconds", micIndicatorLingerSeconds)
         .put("theme_mode", themeMode)
         .put("theme_dark", themeDark)
@@ -194,6 +196,7 @@ data class DashboardLayout(
                 .takeIf { it in setOf(30, 60, 120, 300) } ?: 60
             val showClock = json.optBoolean("show_clock", true)
             val showMicIndicator = json.optBoolean("show_mic_indicator", true)
+            val showOutagePill = json.optBoolean("show_outage_pill", true)
             val micIndicatorLingerSeconds = json.optInt("mic_indicator_linger_seconds", 15)
             require(micIndicatorLingerSeconds in 0..60) { "Microphone indicator duration must be 0–60 seconds" }
             val themeMode = json.optString("theme_mode", "light")
@@ -231,6 +234,7 @@ data class DashboardLayout(
                 keepScreenOn = keepScreenOn,
                 showClock = showClock,
                 showMicIndicator = showMicIndicator,
+                showOutagePill = showOutagePill,
                 micIndicatorLingerSeconds = micIndicatorLingerSeconds,
                 themeMode = themeMode,
                 themeDark = themeDark,

@@ -24,6 +24,16 @@ class PanelColorsTest {
     }
 
     @Test
+    fun theOutagePillColoursComeFromTheCanvas() {
+        assertEquals(Color(0xFFFF9500), darkPanelColors.outageOrange)
+        assertEquals(Color(0xFFD24A3F), darkPanelColors.outageRed)
+        assertEquals(Color(0xFF0E1012), darkPanelColors.onOutage)
+        assertEquals(Color(0xFFFF9500), lightPanelColors.outageOrange)
+        assertEquals(Color(0xFFD24A3F), lightPanelColors.outageRed)
+        assertEquals(Color(0xFF0E1012), lightPanelColors.onOutage)
+    }
+
+    @Test
     fun cardAndPanelAreOneSurfaceNow() {
         // Slab has no floating card, so the distinction the old palette drew
         // between them has no surface to describe.
