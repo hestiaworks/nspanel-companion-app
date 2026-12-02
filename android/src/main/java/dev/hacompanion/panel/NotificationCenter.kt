@@ -11,6 +11,13 @@ sealed interface NotificationScreen {
 /** Ids this panel made up itself — missed rings — which no other panel can know. */
 const val LOCAL_NOTIFICATION_PREFIX = "local-"
 
+/** How long a tapped answer may wait for Home Assistant's reply before it can be tried again. */
+const val SEND_TIMEOUT_MS = 10_000L
+/** How long an answered or cleared question shows its result line before it leaves the screen. */
+const val RESULT_MS = 3_000L
+/** How long a question stays on screen, as "Time's up", after its countdown ends. */
+const val TIMES_UP_MS = 60_000L
+
 /**
  * The store, the queue and the screen, kept in step.
  *
@@ -18,10 +25,20 @@ const val LOCAL_NOTIFICATION_PREFIX = "local-"
  * goes straight to the list, which is the point of suppressing rather than
  * dropping. Only what is shown goes through the queue, and only what rings
  * makes a sound. [publish] is told after every change so the UI can redraw.
+ *
+ * A question — a notification with buttons — is shown until it is answered,
+ * here or anywhere, cleared, or a minute past its countdown; never closed by
+ * the idle countdown. Its phase travels with the sheet, and in [publish]'s
+ * map for the list: an unanswered question absent from the map is open.
  */
 class NotificationCenter(
     private val store: NotificationStore,
-    private val publish: (items: List<PanelNotification>, showing: Showing?, screen: NotificationScreen?) -> Unit,
+    private val publish: (
+        items: List<PanelNotification>,
+        showing: Showing?,
+        screen: NotificationScreen?,
+        phases: Map<String, QuestionPhase>,
+    ) -> Unit,
     private val play: (PanelNotification) -> Unit = {},
     /** How an important notification repeats, from its own fields and the panel's settings. */
     private val repeatPlan: (PanelNotification) -> RepeatPlan? = { null },
@@ -35,6 +52,10 @@ class NotificationCenter(
     private val sharing: () -> Boolean = { false },
     /** Tell the other panels; Home Assistant passes it on. */
     private val share: (action: String, ids: List<String>) -> Unit = { _, _ -> },
+    /** The panel's clock, the one its countdowns are shown against. */
+    private val now: () -> Long = { 0L },
+    /** Send a question's answer to Home Assistant; false when there is no connection to carry it. */
+    private val send: (id: String, tag: String?, action: String) -> Boolean = { _, _, _ -> false },
 ) : NotificationActions {
 
     private val queue = NotificationQueue()
@@ -55,11 +76,28 @@ class NotificationCenter(
     /** The time the running countdown was given; a touch reuses it rather than reading settings again. */
     private var idleMs: Long? = null
 
+    /** Questions not open: sending, failed, or closing. */
+    private val phases = mutableMapOf<String, QuestionPhase>()
+    /** How to stop each question's wait for a reply to its answer. */
+    private val replyWait = mutableMapOf<String, () -> Unit>()
+    /** How to stop each question's leaving: its result shown, or its time up. */
+    private val leaving = mutableMapOf<String, () -> Unit>()
+
     fun items(): List<PanelNotification> = store.items()
 
     fun receive(item: PanelNotification, treatment: Treatment) {
+        // A tag names one question: the one it replaces is gone, timers and all.
+        item.tag?.let { tag -> store.idsWithTag(tag).filter { it != item.id }.forEach { forgetQuestion(it); queue.forget(it) } }
+        forgetQuestion(item.id)
         store.add(item)
+        // Delivered after its time ran out: it is for the list, not the room.
+        if (item.isQuestion && timeOver(item)) {
+            queue.forget(item.id)
+            changed()
+            return
+        }
         if (treatment != Treatment.SUPPRESS) queue.arrive(item)
+        if (item.isQuestion && treatment != Treatment.SUPPRESS) leaveWhenTimeIsUp(item)
         if (treatment == Treatment.RING) play(item)
         changed()
         // Another important one arriving restarts the count for the sheet on
@@ -98,6 +136,95 @@ class NotificationCenter(
         }
     }
 
+    /** A minute past its countdown; never for a question without one. */
+    private fun timeOver(item: PanelNotification): Boolean =
+        item.countdownUntilMs?.let { now() >= it + TIMES_UP_MS } ?: false
+
+    /** Off the screen a minute after "Time's up", into the list unanswered. */
+    private fun leaveWhenTimeIsUp(item: PanelNotification) {
+        val until = item.countdownUntilMs ?: return
+        leaving[item.id] = schedule((until + TIMES_UP_MS - now()).coerceAtLeast(0L)) {
+            leaving.remove(item.id)
+            replyWait.remove(item.id)?.invoke()
+            phases.remove(item.id)
+            offScreen(item.id)
+            changed()
+        }
+    }
+
+    /** As if it were answered on the sheet: the next one counts on from it. */
+    private fun offScreen(id: String) {
+        if ((queue.showing() as? Showing.Sheet)?.item?.id == id) queue.answerSheet() else queue.forget(id)
+    }
+
+    /** Everything kept for a question: its phase and every timer it has running. */
+    private fun forgetQuestion(id: String) {
+        replyWait.remove(id)?.invoke()
+        leaving.remove(id)?.invoke()
+        phases.remove(id)
+    }
+
+    /**
+     * A button tapped on a question, on its sheet or its screen. Sent once:
+     * a tap while one is on its way, or after it is answered or out of time,
+     * does nothing.
+     */
+    override fun answerAction(id: String, action: String) {
+        val item = store.find(id) ?: return
+        if (!item.isQuestion || item.result != null || item.buttons.none { it.action == action }) return
+        if (item.countdownUntilMs?.let { now() >= it } == true) return
+        val phase = phases[id] ?: QuestionPhase.Open
+        if (phase != QuestionPhase.Open && phase != QuestionPhase.Failed) return
+        if (send(id, item.tag, action)) {
+            phases[id] = QuestionPhase.Sending(action)
+            replyWait[id] = schedule(SEND_TIMEOUT_MS) {
+                replyWait.remove(id)
+                if (phases[id] is QuestionPhase.Sending) {
+                    phases[id] = QuestionPhase.Failed
+                    changed()
+                }
+            }
+        } else {
+            phases[id] = QuestionPhase.Failed
+        }
+        changed()
+    }
+
+    /** Home Assistant took an answer, from this panel or another: every panel closes it. */
+    fun applyAnswered(answered: Answered) {
+        val item = store.find(answered.id) ?: return
+        // The first result stands; a later word about the same question changes nothing.
+        if (item.result != null) return
+        close(item.id, answered.line(), showFor = true)
+        changed()
+    }
+
+    /** A question went away without this panel answering it. */
+    fun applyCleared(cleared: Cleared) {
+        val open = store.idsWithTag(cleared.tag).filter { store.find(it)?.result == null }
+        if (open.isEmpty()) return
+        open.forEach { close(it, cleared.result ?: "Answered elsewhere", showFor = cleared.result != null) }
+        changed()
+    }
+
+    /** Answered in the list; on screen, [line] for [RESULT_MS] when [showFor], else gone at once. */
+    private fun close(id: String, line: String, showFor: Boolean) {
+        forgetQuestion(id)
+        store.markAnswered(id, line)
+        stopComingBack(id)
+        if (showFor && queue.holds(id)) {
+            phases[id] = QuestionPhase.Closing(line)
+            leaving[id] = schedule(RESULT_MS) {
+                leaving.remove(id)
+                phases.remove(id)
+                offScreen(id)
+                changed()
+            }
+        } else {
+            offScreen(id)
+        }
+    }
+
     /** A person did this here: the other panels that share do the same. */
     private fun tell(action: String, ids: List<String>) {
         val known = ids.filterNot { it.startsWith(LOCAL_NOTIFICATION_PREFIX) }
@@ -116,7 +243,7 @@ class NotificationCenter(
             "read" -> here.forEach { store.markRead(it); stopComingBack(it); queue.forget(it) }
             // Back in the list and on the badge; not shown or rung again.
             "unread" -> here.forEach { store.markUnread(it) }
-            "delete" -> here.forEach { store.delete(it); stopComingBack(it); queue.forget(it) }
+            "delete" -> here.forEach { store.delete(it); stopComingBack(it); forgetQuestion(it); queue.forget(it) }
             else -> return
         }
         changed()
@@ -175,6 +302,7 @@ class NotificationCenter(
         val all = store.items().map { it.id }
         store.clearAll()
         stopComingBack()
+        all.forEach(::forgetQuestion)
         queue.forgetAll()
         changed()
         tell("delete", all)
@@ -190,6 +318,7 @@ class NotificationCenter(
     override fun deleteNotification(id: String) {
         store.delete(id)
         stopComingBack(id)
+        forgetQuestion(id)
         queue.forget(id)
         screen = NotificationScreen.List
         changed()
@@ -200,10 +329,21 @@ class NotificationCenter(
         // A detail screen whose notification has gone falls back to the list.
         val open = screen
         if (open is NotificationScreen.Detail && store.find(open.id) == null) screen = NotificationScreen.List
-        publish(store.items(), queue.showing(), screen)
+        publish(store.items(), showing(), screen, phases.toMap())
         syncRepeats()
         syncIdle()
     }
+
+    /** What the queue shows, with a question's phase on its sheet. */
+    private fun showing(): Showing? {
+        val showing = queue.showing()
+        if (showing !is Showing.Sheet || !showing.item.isQuestion) return showing
+        return showing.copy(phase = phases[showing.item.id] ?: QuestionPhase.Open)
+    }
+
+    /** The sheet on screen, unless it is a question: those wait for an answer, not a touch. */
+    private fun idleSheet(): String? =
+        (queue.showing() as? Showing.Sheet)?.item?.takeUnless { it.isQuestion }?.id
 
     /** Someone touched the panel: whatever is open gets its full time again. */
     fun touched() {
@@ -217,9 +357,10 @@ class NotificationCenter(
      *
      * Whatever newly comes on screen gets the full time: a sheet that rang
      * into a list left open must not be closed, as LATER, seconds later.
+     * A question sheet does not count: it is never closed for want of a touch.
      */
     private fun syncIdle(restart: Boolean = false) {
-        val sheet = (queue.showing() as? Showing.Sheet)?.item?.id
+        val sheet = idleSheet()
         if (screen == null && sheet == null) {
             cancelIdle?.invoke(); cancelIdle = null; idleFor = null
             return
@@ -239,10 +380,10 @@ class NotificationCenter(
         }
     }
 
-    /** As if X were tapped on the screen, and LATER on the sheet. */
+    /** As if X were tapped on the screen, and LATER on the sheet — unless the sheet is a question. */
     private fun closeWhenIdle() {
         screen = null
-        if (queue.showing() is Showing.Sheet) queue.answerSheet()
+        if (idleSheet() != null) queue.answerSheet()
         changed()
     }
 
@@ -250,10 +391,11 @@ class NotificationCenter(
      * Keep the repeat cycle on whichever sheet is showing.
      *
      * A sheet that leaves the screen — GOT IT, LATER, deleted — takes its
-     * cycle with it; the next sheet starts its own.
+     * cycle with it; the next sheet starts its own. So does a question once
+     * it is answered, though its result is still on screen.
      */
     private fun syncRepeats(restart: Boolean = false) {
-        val sheet = queue.showing() as? Showing.Sheet
+        val sheet = (queue.showing() as? Showing.Sheet)?.takeUnless { phases[it.item.id] is QuestionPhase.Closing }
         val id = sheet?.item?.id
         if (!restart && id == repeating) return
         cancelRepeat?.invoke()

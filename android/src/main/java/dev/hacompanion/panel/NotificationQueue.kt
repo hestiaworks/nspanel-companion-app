@@ -5,8 +5,28 @@ sealed interface Showing {
     /** A normal notification, and how many more are waiting behind it. */
     data class Banner(val item: PanelNotification, val more: Int) : Showing
 
-    /** An important one: [position] of [of] in the current run. */
-    data class Sheet(val item: PanelNotification, val position: Int, val of: Int) : Showing
+    /**
+     * An important one: [position] of [of] in the current run. [phase] is
+     * where a question is in its answering; null for a sheet without buttons.
+     */
+    data class Sheet(
+        val item: PanelNotification,
+        val position: Int,
+        val of: Int,
+        val phase: QuestionPhase? = null,
+    ) : Showing
+}
+
+/** Where a question is between its buttons and its result. */
+sealed interface QuestionPhase {
+    /** Waiting for a tap. */
+    object Open : QuestionPhase
+    /** Tapped here; the answer is on its way and nothing else can be tapped. */
+    data class Sending(val action: String) : QuestionPhase
+    /** Not carried, or no reply in time: it may be tried again. */
+    object Failed : QuestionPhase
+    /** Answered or cleared: [line] shows in place of the buttons before it goes. */
+    data class Closing(val line: String) : QuestionPhase
 }
 
 /**
@@ -32,6 +52,9 @@ class NotificationQueue {
         banners.firstOrNull()?.let { return Showing.Banner(it, banners.size - 1) }
         return null
     }
+
+    /** Whether [id] is waiting or on screen. */
+    fun holds(id: String): Boolean = sheets.any { it.id == id } || banners.any { it.id == id }
 
     fun closeBanner() {
         banners.removeFirstOrNull()

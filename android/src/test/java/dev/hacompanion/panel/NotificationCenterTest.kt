@@ -16,12 +16,179 @@ class NotificationCenterTest {
 
     private var showing: Showing? = null
     private var screen: NotificationScreen? = null
+    private var phases: Map<String, QuestionPhase> = emptyMap()
     private val played = mutableListOf<String>()
+    private val sent = mutableListOf<String>()
+    /** Whether the socket takes what is sent. */
+    private var connected = true
     private val store = NotificationStore(Memory())
-    private val center = NotificationCenter(store, { _, s, sc -> showing = s; screen = sc }, { played += it.id })
+    private val clock = Clock()
+    private var now: Long
+        get() = clock.now
+        set(value) { clock.now = value }
+    private fun runScheduled(ms: Long) = clock.advance(ms)
+
+    private fun center(idleCloseMs: Long? = null) = NotificationCenter(
+        store, { _, s, sc, ph -> showing = s; screen = sc; phases = ph }, { played += it.id },
+        schedule = clock::schedule, idleCloseMs = { idleCloseMs },
+        now = { clock.now }, send = { _, _, action -> sent += action; connected },
+    )
+    private val center = center()
 
     private fun note(id: String, important: Boolean = false) =
         PanelNotification(id = id, title = id, message = "m", important = important, at = 0L)
+
+    private fun question(id: String, until: Long? = null, tag: String = "t") = PanelNotification(
+        id = id, title = id, message = "m", important = true, at = 0L, tag = tag,
+        buttons = listOf(NotificationButton("KEEP", "Keep on", "primary"), NotificationButton("OFF", "Turn off", "danger")),
+        countdownUntilMs = until, countdownLabel = until?.let { "Turns off in" },
+    )
+
+    @Test fun `a question is not closed by the idle countdown`() {
+        center(idleCloseMs = 60_000).receive(question("q"), Treatment.RING); runScheduled(60_000)
+        assertEquals("q", (showing as Showing.Sheet).item.id)
+    }
+
+    @Test fun `an open list over a question closes when idle, the question stays`() {
+        val center = center(idleCloseMs = 60_000)
+        center.openNotifications(); center.receive(question("q"), Treatment.RING); runScheduled(60_000)
+        assertNull(screen); assertEquals("q", (showing as Showing.Sheet).item.id)
+    }
+
+    @Test fun `a question on screen starts open`() {
+        center.receive(question("q"), Treatment.RING)
+        assertEquals(QuestionPhase.Open, (showing as Showing.Sheet).phase)
+        assertEquals(listOf("q"), played)
+    }
+
+    @Test fun `an ordinary sheet has no phase`() {
+        center.receive(note("x", important = true), Treatment.RING)
+        assertNull((showing as Showing.Sheet).phase)
+    }
+
+    @Test fun `a tap sends the action and shows it sending`() {
+        center.receive(question("q"), Treatment.RING); center.answerAction("q", "KEEP")
+        assertEquals(listOf("KEEP"), sent)
+        assertEquals(QuestionPhase.Sending("KEEP"), (showing as Showing.Sheet).phase)
+    }
+
+    @Test fun `a second tap while sending sends nothing`() {
+        center.receive(question("q"), Treatment.RING); center.answerAction("q", "KEEP"); center.answerAction("q", "OFF")
+        assertEquals(listOf("KEEP"), sent)
+    }
+
+    @Test fun `no reply in ten seconds lets it be tried again`() {
+        center.receive(question("q"), Treatment.RING); center.answerAction("q", "KEEP"); runScheduled(10_000)
+        assertEquals(QuestionPhase.Failed, phases["q"]); center.answerAction("q", "OFF"); assertEquals(listOf("KEEP", "OFF"), sent)
+    }
+
+    @Test fun `no connection fails at once`() {
+        connected = false
+        center.receive(question("q"), Treatment.RING); center.answerAction("q", "KEEP")
+        assertEquals(QuestionPhase.Failed, phases["q"])
+    }
+
+    @Test fun `a reply before the timeout is never turned into a failure`() {
+        center.receive(question("q"), Treatment.RING); center.answerAction("q", "KEEP")
+        center.applyAnswered(Answered("q", "t", "KEEP", "Keep on", "Kitchen panel", false, null))
+        runScheduled(10_000)
+        assertNull(showing); assertTrue(phases.isEmpty())
+        assertEquals("Keep on · answered on Kitchen panel", store.find("q")!!.result)
+    }
+
+    @Test fun `an action the question does not offer is not sent`() {
+        center.receive(question("q"), Treatment.RING); center.answerAction("q", "SELF_DESTRUCT")
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun `once time is up a tap sends nothing`() {
+        now = 0; center.receive(question("q", until = 5_000), Treatment.RING); runScheduled(5_000)
+        center.answerAction("q", "KEEP")
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun `an answer shows its line for three seconds then the list has it`() {
+        center.receive(question("q"), Treatment.RING)
+        center.applyAnswered(Answered("q", "t", "KEEP", "Keep on", "Kitchen panel", false, null))
+        assertEquals(QuestionPhase.Closing("Keep on · answered on Kitchen panel"), (showing as Showing.Sheet).phase)
+        runScheduled(3_000); assertNull(showing); assertEquals("Keep on · answered on Kitchen panel", store.find("q")!!.result)
+    }
+
+    @Test fun `an answered question takes no more taps`() {
+        center.receive(question("q"), Treatment.RING)
+        center.applyAnswered(Answered("q", "t", "KEEP", "Keep on", "Kitchen panel", false, null))
+        center.answerAction("q", "OFF")
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun `an answer for a question this panel does not hold changes nothing`() {
+        center.receive(question("q"), Treatment.RING)
+        center.applyAnswered(Answered("other", "t", "KEEP", "Keep on", "Kitchen panel", false, null))
+        assertEquals(QuestionPhase.Open, (showing as Showing.Sheet).phase)
+        assertNull(store.find("q")!!.result)
+    }
+
+    @Test fun `a clear after an answer keeps the first result`() {
+        center.receive(question("q"), Treatment.RING)
+        center.applyAnswered(Answered("q", "t", "KEEP", "Keep on", "Kitchen panel", false, null))
+        center.applyCleared(Cleared("t", "Kept on — answered on iPhone"))
+        assertEquals("Keep on · answered on Kitchen panel", store.find("q")!!.result)
+        assertEquals(QuestionPhase.Closing("Keep on · answered on Kitchen panel"), (showing as Showing.Sheet).phase)
+    }
+
+    @Test fun `a clear with a result shows it for three seconds`() {
+        center.receive(question("q"), Treatment.RING)
+        center.applyCleared(Cleared("t", "Kept on — answered on iPhone"))
+        assertEquals(QuestionPhase.Closing("Kept on — answered on iPhone"), (showing as Showing.Sheet).phase)
+        runScheduled(3_000); assertNull(showing)
+        assertEquals("Kept on — answered on iPhone", store.find("q")!!.result)
+    }
+
+    @Test fun `a clear without a result closes it at once`() {
+        center.receive(question("q"), Treatment.RING)
+        center.applyCleared(Cleared("t", null))
+        assertNull(showing); assertEquals("Answered elsewhere", store.find("q")!!.result)
+    }
+
+    @Test fun `a clear for a tag this panel does not hold changes nothing`() {
+        center.receive(question("q"), Treatment.RING)
+        center.applyCleared(Cleared("other", null))
+        assertEquals("q", (showing as Showing.Sheet).item.id); assertNull(store.find("q")!!.result)
+    }
+
+    @Test fun `times up then a minute later it moves to the list`() {
+        now = 0; center.receive(question("q", until = 5_000), Treatment.RING); runScheduled(65_000)
+        assertNull(showing); assertNull(store.find("q")!!.result)
+    }
+
+    @Test fun `still on screen until the minute after time is up has passed`() {
+        now = 0; center.receive(question("q", until = 5_000), Treatment.RING); runScheduled(64_999)
+        assertEquals("q", (showing as Showing.Sheet).item.id)
+    }
+
+    @Test fun `a question delivered after its time went by goes straight to the list`() {
+        now = 70_000; center.receive(question("q", until = 5_000), Treatment.RING)
+        assertNull(showing); assertTrue(played.isEmpty()); assertNull(store.find("q")!!.result)
+    }
+
+    @Test fun `answered before time is up, it is not removed twice`() {
+        now = 0
+        center.receive(question("q", until = 5_000), Treatment.RING)
+        center.receive(question("r", until = 5_000, tag = "u"), Treatment.RING)
+        center.applyAnswered(Answered("q", "t", "KEEP", "Keep on", "Kitchen panel", false, null))
+        runScheduled(3_000)
+        assertEquals(Showing.Sheet(question("r", until = 5_000, tag = "u"), 2, 2, QuestionPhase.Open), showing)
+        runScheduled(62_000); assertNull(showing)
+    }
+
+    @Test fun `a new question with the same tag takes the old one's place`() {
+        center.receive(question("q1"), Treatment.RING); center.answerAction("q1", "KEEP")
+        center.receive(question("q2"), Treatment.RING); runScheduled(10_000)
+        assertEquals(listOf("q2"), store.items().map { it.id })
+        assertEquals(QuestionPhase.Open, (showing as Showing.Sheet).phase)
+        assertEquals("q2", (showing as Showing.Sheet).item.id)
+        assertEquals(setOf<String>(), phases.keys)
+    }
 
     @Test
     fun `a suppressed notification goes straight to the list`() {
@@ -97,7 +264,7 @@ class NotificationRepeatTest {
 
     private val played = mutableListOf<String>()
     private fun center(plan: RepeatPlan?) = NotificationCenter(
-        NotificationStore(Memory()), { _, _, _ -> }, { played += it.id },
+        NotificationStore(Memory()), { _, _, _, _ -> }, { played += it.id },
         repeatPlan = { if (it.important) plan else null },
         schedule = { delay, run ->
             val entry = delay to run
@@ -189,7 +356,7 @@ class NormalRepeatTest {
     private val store = NotificationStore(Memory())
 
     private fun center(plan: RepeatPlan?) = NotificationCenter(
-        store, { _, s, _ -> showing = s }, { played += it.id },
+        store, { _, s, _, _ -> showing = s }, { played += it.id },
         repeatPlan = { if (!it.important) plan else null },
         schedule = { delay, run ->
             val entry = delay to run
@@ -296,7 +463,7 @@ class NotificationIdleCloseTest {
         PanelNotification(id = id, title = id, message = "m", important = important, at = 0L)
 
     private fun idleCenter(clock: Clock, ms: Long? = 60_000L) = NotificationCenter(
-        store, { _, s, sc -> showing = s; screen = sc }, { played += it.id },
+        store, { _, s, sc, _ -> showing = s; screen = sc }, { played += it.id },
         schedule = clock::schedule, idleCloseMs = { ms },
     )
 
@@ -363,7 +530,7 @@ class NotificationIdleCloseTest {
     fun `a sheet revealed by another panel's read gets a full countdown`() {
         val clock = Clock()
         val center = NotificationCenter(
-            store, { _, s, sc -> showing = s; screen = sc }, { played += it.id },
+            store, { _, s, sc, _ -> showing = s; screen = sc }, { played += it.id },
             schedule = clock::schedule, idleCloseMs = { 60_000L }, sharing = { true },
         )
         center.receive(note("x", important = true), Treatment.RING)
@@ -381,7 +548,7 @@ class NotificationIdleCloseTest {
         val clock = Clock()
         var reads = 0
         val center = NotificationCenter(
-            store, { _, s, sc -> showing = s; screen = sc }, { played += it.id },
+            store, { _, s, sc, _ -> showing = s; screen = sc }, { played += it.id },
             schedule = clock::schedule, idleCloseMs = { reads++; 60_000L },
         )
         center.openNotifications()
@@ -438,7 +605,7 @@ class NotificationSyncCenterTest {
         PanelNotification(id = id, title = id, message = "m", important = important, at = 0L)
 
     private fun syncCenter(on: Boolean = true, clock: Clock = Clock(), every: Long = 0L) = NotificationCenter(
-        store, { _, s, sc -> showing = s; screen = sc }, { played += it.id },
+        store, { _, s, sc, _ -> showing = s; screen = sc }, { played += it.id },
         repeatPlan = { if (every > 0) RepeatPlan(every, 0) else null },
         schedule = clock::schedule,
         sharing = { on }, share = { action, ids -> shared += action to ids },

@@ -771,9 +771,9 @@ class MainActivity : Activity() {
                 onNotificationSync = { actions, replay ->
                     notificationOutbox.received(actions, replay, notifications::applyShared)
                 },
-                // B2: the question's lifecycle in NotificationCenter.
-                onNotificationAnswered = { _ -> },
-                onNotificationCleared = { _ -> },
+                // Every panel closes the question, whichever one answered it.
+                onNotificationAnswered = notifications::applyAnswered,
+                onNotificationCleared = notifications::applyCleared,
                 // B4: dashboardView.setBackupPower.
                 onBackupPower = { _ -> },
                 onRevoked = ::handlePairingRevoked,
@@ -1241,8 +1241,8 @@ class MainActivity : Activity() {
     private val notifications by lazy {
         NotificationCenter(
             NotificationStore(this),
-            publish = { items, showing, screen ->
-                if (::dashboardView.isInitialized) dashboardView.setNotifications(items, showing, screen)
+            publish = { items, showing, screen, phases ->
+                if (::dashboardView.isInitialized) dashboardView.setNotifications(items, showing, screen, phases)
             },
             play = ::playNotificationSound,
             repeatPlan = { item ->
@@ -1257,6 +1257,8 @@ class MainActivity : Activity() {
             idleCloseMs = { NotificationPolicy.idleCloseMs(layoutStore.loadOrNull()?.notifications ?: NotificationSettings.DEFAULT) },
             sharing = { (layoutStore.loadOrNull()?.notifications ?: NotificationSettings.DEFAULT).sync },
             share = notificationOutbox::share,
+            now = ::currentServerTimeMs,
+            send = { id, tag, action -> panelApiClient?.answerNotification(id, tag, action) == true },
         )
     }
 
@@ -1274,18 +1276,20 @@ class MainActivity : Activity() {
     private fun receiveNotification(data: org.json.JSONObject) {
         val message = data.optString("message").takeIf(String::isNotBlank) ?: return
         val countdown = QuestionProtocol.countdown(data)
+        val buttons = QuestionProtocol.buttons(data)
         val item = PanelNotification(
             id = data.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
             title = data.optString("title"),
             message = message,
-            important = data.optString("importance") == "important",
+            // A question is important whatever it says: it rings through quiet hours and waits.
+            important = data.optString("importance") == "important" || buttons.isNotEmpty(),
             at = currentServerTimeMs(),
             sound = data.optString("sound").takeIf(String::isNotBlank),
             durationSeconds = data.optInt("duration").takeIf { data.has("duration") && it > 0 },
             repeatEverySeconds = data.optInt("repeat_every").takeIf { data.has("repeat_every") },
             repeatTimes = data.optInt("repeat_times").takeIf { data.has("repeat_times") },
             tag = data.text("tag"),
-            buttons = QuestionProtocol.buttons(data),
+            buttons = buttons,
             countdownUntilMs = countdown?.first,
             countdownLabel = countdown?.second,
         )

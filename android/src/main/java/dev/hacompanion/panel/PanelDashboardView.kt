@@ -467,10 +467,16 @@ class PanelDashboardView(
     }
 
     /** What the notification layer and the strip's badge show. */
-    fun setNotifications(items: List<PanelNotification>, showing: Showing?, screen: NotificationScreen?) {
+    fun setNotifications(
+        items: List<PanelNotification>,
+        showing: Showing?,
+        screen: NotificationScreen?,
+        phases: Map<String, QuestionPhase>,
+    ) {
         ui.notifications = items
         ui.notificationShowing = showing
         ui.notificationScreen = screen
+        ui.questionPhases = phases
     }
 
     fun setDashboardActive(value: Boolean) {
@@ -1284,6 +1290,7 @@ private object NoNotifications : dev.hacompanion.panel.ui.notify.NotificationAct
     override fun openNotification(id: String) = Unit
     override fun closeBanner(id: String) = Unit
     override fun answerSheet(id: String, read: Boolean) = Unit
+    override fun answerAction(id: String, action: String) = Unit
     override fun closeNotifications() = Unit
     override fun backToList() = Unit
     override fun markAllRead() = Unit

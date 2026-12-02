@@ -5,6 +5,7 @@ import dev.hacompanion.panel.NotificationPolicy
 import dev.hacompanion.panel.NotificationScreen
 import dev.hacompanion.panel.NotificationTime
 import dev.hacompanion.panel.PanelNotification
+import dev.hacompanion.panel.QuestionPhase
 import dev.hacompanion.panel.Showing
 import dev.hacompanion.panel.ui.notify.NotificationActions
 import dev.hacompanion.panel.ui.notify.NotificationDetailScreen
@@ -139,6 +140,8 @@ class DashboardUiState {
     var notificationShowing by mutableStateOf<Showing?>(null)
     /** The list, or one notification, open in place of the page. */
     var notificationScreen by mutableStateOf<NotificationScreen?>(null)
+    /** Questions sending, failed or closing, by id; an unanswered question not here is open. */
+    var questionPhases by mutableStateOf<Map<String, QuestionPhase>>(emptyMap())
 }
 
 /** Everything the dashboard's pages call back into. */

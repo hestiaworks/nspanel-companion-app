@@ -61,6 +61,8 @@ interface NotificationLayerActions {
     fun openNotification(id: String)
     fun closeBanner(id: String)
     fun answerSheet(id: String, read: Boolean)
+    /** A question's button: [action] is sent once, and the sheet waits for Home Assistant's reply. */
+    fun answerAction(id: String, action: String)
 }
 
 /** Whatever [showing] says, over everything else on the screen. */
