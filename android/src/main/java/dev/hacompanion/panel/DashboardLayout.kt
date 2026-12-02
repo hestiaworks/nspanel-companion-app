@@ -68,6 +68,17 @@ data class DashboardLayout(
     /** Reconnect WiFi when the signal stays poor, for a panel that will not roam. */
     val wifiReconnectEnabled: Boolean = false,
     val wifiReconnectBelowDbm: Int = -70,
+    /** Minutes between reconnections while the signal stays poor. */
+    val wifiReconnectEveryMinutes: Int = 30,
+    /**
+     * Keep trying to get back onto a network the panel has lost altogether.
+     *
+     * On by default, unlike the poor-signal reconnect: a panel that is off
+     * the network cannot tell anyone, so it has to look after itself.
+     */
+    val wifiLostReconnect: Boolean = true,
+    /** Minutes between attempts while the link is lost, after the first. */
+    val wifiLostEveryMinutes: Int = 2,
     /**
      * WebRTC's own software processing for a call.
      *
@@ -120,12 +131,19 @@ data class DashboardLayout(
         .put("screen_off_after_seconds", screenOffAfterSeconds)
         .put("wifi_reconnect_enabled", wifiReconnectEnabled)
         .put("wifi_reconnect_below_dbm", wifiReconnectBelowDbm)
+        .put("wifi_reconnect_every_minutes", wifiReconnectEveryMinutes)
+        .put("wifi_lost_reconnect", wifiLostReconnect)
+        .put("wifi_lost_every_minutes", wifiLostEveryMinutes)
         .put("pages", JSONArray().apply { pages.forEach { put(it.toJson()) } })
 
     companion object {
         const val CURRENT_SCHEMA_VERSION = 1
         const val MAX_PAGES = 8
         const val MAX_WIDGETS_PER_PAGE = 12
+        /** What Home Assistant offers for spacing poor-signal reconnections. */
+        val RECONNECT_EVERY_MINUTES = setOf(10, 15, 30, 60)
+        /** What Home Assistant offers for spacing attempts on a lost link. */
+        val LOST_EVERY_MINUTES = setOf(2, 5, 10, 15)
 
         fun parse(text: String): DashboardLayout = parse(JSONObject(text))
 
@@ -192,6 +210,14 @@ data class DashboardLayout(
             val screenOffAfterSeconds = json.optInt("screen_off_after_seconds", 30).coerceIn(10, 600)
             val wifiReconnectEnabled = json.optBoolean("wifi_reconnect_enabled", false)
             val wifiReconnectBelowDbm = json.optInt("wifi_reconnect_below_dbm", -70).coerceIn(-90, -40)
+            // Only the choices Home Assistant offers. Anything else is a
+            // mistake rather than a request, and the nearest choice to a
+            // mistake is still a guess, so it gets the default.
+            val wifiReconnectEveryMinutes = json.optInt("wifi_reconnect_every_minutes", 30)
+                .takeIf { it in RECONNECT_EVERY_MINUTES } ?: 30
+            val wifiLostReconnect = json.optBoolean("wifi_lost_reconnect", true)
+            val wifiLostEveryMinutes = json.optInt("wifi_lost_every_minutes", 2)
+                .takeIf { it in LOST_EVERY_MINUTES } ?: 2
             // Named, not positional: a field added in the middle of the
             // data class silently re-aims every argument after it that
             // happens to share a type.
@@ -223,6 +249,9 @@ data class DashboardLayout(
                 screenOffAfterSeconds = screenOffAfterSeconds,
                 wifiReconnectEnabled = wifiReconnectEnabled,
                 wifiReconnectBelowDbm = wifiReconnectBelowDbm,
+                wifiReconnectEveryMinutes = wifiReconnectEveryMinutes,
+                wifiLostReconnect = wifiLostReconnect,
+                wifiLostEveryMinutes = wifiLostEveryMinutes,
                 intercomNoiseSuppression = noiseSuppression,
                 intercomAutoGain = autoGain,
                 intercomAutoAnswer = autoAnswer,

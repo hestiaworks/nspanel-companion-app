@@ -1,6 +1,37 @@
 package dev.hacompanion.panel
 
 /**
+ * What state the WiFi link is in, as far as reconnecting is concerned.
+ *
+ * Lost and poor are different problems. A poor link works, slowly, and is
+ * worth disturbing only after a while and only a few times. A lost link does
+ * not work at all, and the panel cannot tell anyone about it, so it is worth
+ * trying again promptly and for as long as it lasts.
+ */
+enum class LinkCondition {
+    /** The radio is switched off. Nobody lost anything. */
+    OFF,
+
+    /** The radio is on but not associated with any network. */
+    LOST,
+
+    /** Connected, below the threshold this panel was given. */
+    POOR,
+
+    /** Connected and good enough, or the poor-signal reconnect is off. */
+    GOOD,
+}
+
+/** What to do about a lost link on a given attempt. */
+enum class LostAction {
+    /** Ask the supplicant to connect again. Cheap, and usually enough. */
+    RECONNECT,
+
+    /** Switch WiFi off and on again, which is the only way to clear a parked network. */
+    TOGGLE,
+}
+
+/**
  * Whether to make the panel look for a better access point.
  *
  * Phones and laptops roam by themselves. This hardware often will not: after
@@ -27,8 +58,14 @@ object LinkPolicy {
      */
     const val POOR_FOR_MS = 5L * 60 * 1000
 
-    /** Between attempts, so a panel with nothing better in range is not thrashed. */
-    const val COOLDOWN_MS = 30L * 60 * 1000
+    /**
+     * Between attempts, so a panel with nothing better in range is not thrashed.
+     *
+     * The panel's own setting, because what counts as thrashing depends on
+     * the house: ten minutes is fine where a better router usually exists,
+     * an hour where it usually does not.
+     */
+    fun cooldownMs(layout: DashboardLayout): Long = layout.wifiReconnectEveryMinutes * 60_000L
 
     /** After this many, stop and report rather than reconnecting indefinitely. */
     const val MAX_ATTEMPTS = 5
@@ -52,9 +89,10 @@ object LinkPolicy {
         poorForMs: Long,
         sinceLastAttemptMs: Long,
         attempts: Int,
+        cooldownMs: Long,
     ): Boolean = attempts < MAX_ATTEMPTS &&
         poorForMs >= POOR_FOR_MS &&
-        sinceLastAttemptMs >= COOLDOWN_MS
+        sinceLastAttemptMs >= cooldownMs
 
     /** Whether it is time to hand the problem to a person, having tried enough. */
     fun shouldReport(attempts: Int, alreadyReported: Boolean): Boolean =
@@ -72,4 +110,144 @@ object LinkPolicy {
         "Weak WiFi signal ($rssiDbm dBm). Reconnected $attempts times without " +
             "improvement, so the panel may be out of range of a better access " +
             "point. Save this panel's settings to try again."
+
+    /**
+     * Android's reading when there is no link at all.
+     *
+     * It is not a signal strength. Treating it as one made a lost link look
+     * like the worst possible poor one, and wait as long as a poor one does.
+     */
+    const val NO_SIGNAL_DBM = -127
+
+    /**
+     * How long a link must have been lost before the first attempt.
+     *
+     * Long enough for Android to reconnect by itself after an ordinary drop,
+     * which it usually does within seconds; short enough that a panel stuck
+     * after a power cut is not left alone for long.
+     */
+    const val LOST_FIRST_ATTEMPT_MS = 60_000L
+
+    /**
+     * Classify the link from what the radio reports.
+     *
+     * [supplicantCompleted] is whether the supplicant finished associating;
+     * [networkId] is -1 when no saved network is in use. Any one of those, or
+     * the no-signal reading, means there is no link to judge the strength of.
+     */
+    fun condition(
+        layout: DashboardLayout,
+        radioOn: Boolean,
+        supplicantCompleted: Boolean,
+        networkId: Int,
+        rssiDbm: Int,
+    ): LinkCondition = when {
+        !radioOn -> LinkCondition.OFF
+        !supplicantCompleted || networkId == -1 || rssiDbm <= NO_SIGNAL_DBM -> LinkCondition.LOST
+        isPoor(layout, rssiDbm) -> LinkCondition.POOR
+        else -> LinkCondition.GOOD
+    }
+
+    /**
+     * Whether an attempt on a lost link is due.
+     *
+     * The first comes [LOST_FIRST_ATTEMPT_MS] after the link went; the rest
+     * at the panel's interval. There is no cap, unlike the poor-signal path:
+     * giving up there means telling someone, and here there is nobody to tell.
+     */
+    fun lostAttemptDue(
+        layout: DashboardLayout,
+        lostForMs: Long,
+        sinceLastAttemptMs: Long,
+        attempts: Int,
+    ): Boolean = layout.wifiLostReconnect && when (attempts) {
+        0 -> lostForMs >= LOST_FIRST_ATTEMPT_MS
+        else -> sinceLastAttemptMs >= layout.wifiLostEveryMinutes * 60_000L
+    }
+
+    /**
+     * Reconnect, or switch the radio off and on.
+     *
+     * After a few failed handshakes Android parks a saved network as
+     * temporarily disabled and will not try it again for minutes, however
+     * often it is asked to reconnect; an app that did not create the network
+     * cannot re-enable it either. Toggling the radio is what is left. It is
+     * done when the network reads as parked, on every second attempt in case
+     * that could not be read, and whenever the radio is found off mid-spell,
+     * which is a toggle that did not finish.
+     *
+     * [attempt] counts from one. [temporarilyDisabled] is null when Android
+     * would not say.
+     */
+    fun lostAction(attempt: Int, temporarilyDisabled: Boolean?, radioOn: Boolean): LostAction =
+        if (!radioOn || temporarilyDisabled == true || attempt % 2 == 0) LostAction.TOGGLE
+        else LostAction.RECONNECT
+
+    /** What to record when a lost link comes back. */
+    fun backAfterLost(lostForMs: Long, attempts: Int): String {
+        val minutes = ((lostForMs + 30_000) / 60_000).coerceAtLeast(1)
+        val tries = if (attempts == 1) "1 attempt" else "$attempts attempts"
+        return "WiFi back after $minutes min ($tries)"
+    }
+}
+
+/**
+ * Keeps count through one spell of having no link.
+ *
+ * Pure, so the timings can be tested without a radio: [LinkWatch] feeds it
+ * what it sees and does what it is told.
+ */
+class LostLinkTracker {
+
+    sealed class Step {
+        object None : Step()
+
+        /** Act now; [number] counts from one within this spell. */
+        data class Attempt(val number: Int) : Step()
+
+        /** The link is back after [lostForMs], having tried [attempts] times. */
+        data class Back(val lostForMs: Long, val attempts: Int) : Step()
+    }
+
+    private var lostSince = 0L
+    private var lost = false
+    private var lastAttempt = 0L
+    private var attempts = 0
+
+    /** Whether a spell of having no link is under way. */
+    val isLost: Boolean get() = lost
+
+    fun observe(condition: LinkCondition, now: Long, layout: DashboardLayout): Step {
+        when (condition) {
+            LinkCondition.LOST -> if (!lost) {
+                lost = true
+                lostSince = now
+                lastAttempt = 0L
+                attempts = 0
+                return Step.None
+            }
+            // The radio is off for a few seconds in the middle of a toggle.
+            // A spell that is under way carries on through it, so that a look
+            // landing there neither ends it nor starts the count again; with
+            // no spell under way, someone turned WiFi off and it is not ours.
+            LinkCondition.OFF -> if (!lost) return Step.None
+            LinkCondition.POOR, LinkCondition.GOOD -> {
+                if (!lost) return Step.None
+                lost = false
+                val lostFor = now - lostSince
+                val tried = attempts
+                attempts = 0
+                lastAttempt = 0L
+                // A drop shorter than the first attempt, with nothing tried,
+                // is Android reconnecting by itself. Not news.
+                return if (tried > 0 || lostFor >= LinkPolicy.LOST_FIRST_ATTEMPT_MS) Step.Back(lostFor, tried)
+                else Step.None
+            }
+        }
+        val sinceLast = if (attempts == 0) Long.MAX_VALUE / 2 else now - lastAttempt
+        if (!LinkPolicy.lostAttemptDue(layout, now - lostSince, sinceLast, attempts)) return Step.None
+        attempts += 1
+        lastAttempt = now
+        return Step.Attempt(attempts)
+    }
 }

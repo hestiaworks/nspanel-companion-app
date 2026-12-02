@@ -101,6 +101,14 @@ class MainActivity : Activity() {
     private var offlineSinceMs = 0L
     private var lastWatchdogRecoveryMs = 0L
 
+    /**
+     * News about the link that could not be sent when it happened.
+     *
+     * The moment WiFi comes back is exactly when the socket to Home Assistant
+     * is not yet up, so the message waits here, one at a time, for the
+     * connection to come online.
+     */
+    private var pendingLinkEvent: String? = null
     private var serverTimeMs = System.currentTimeMillis()
     private var serverTimeSyncedAtMs = 0L
     private var serverTimezone = java.util.TimeZone.getDefault().id
@@ -1515,7 +1523,12 @@ class MainActivity : Activity() {
                 // Home Assistant forgets a panel's state when it restarts.
                 // Without this its entities read unknown until the next
                 // five-minute tick or a change worth reporting.
-                if (status.phase == ConnectionPhase.ONLINE) sendState()
+                if (status.phase == ConnectionPhase.ONLINE) {
+                    sendState()
+                    pendingLinkEvent?.let { message ->
+                        if (panelApiClient?.reportEvent(message, level = "info") == true) pendingLinkEvent = null
+                    }
+                }
             } else if (offlineSinceMs == 0L) {
                 offlineSinceMs = android.os.SystemClock.elapsedRealtime()
             }
@@ -1558,10 +1571,23 @@ class MainActivity : Activity() {
     private fun checkLink() {
         reportLinkOccasionally()
         val layout = layoutStore.loadOrNull() ?: return
-        linkWatch.check(layout) { message ->
-            healthJournal.record("link", message)
-            panelApiClient?.reportEvent(message)
-        }
+        linkWatch.check(
+            layout,
+            onGivingUp = { message ->
+                healthJournal.record("link", message)
+                panelApiClient?.reportEvent(message)
+            },
+            onRecord = { message -> healthJournal.record("link", message) },
+            onBack = { message ->
+                healthJournal.record("link", message)
+                // Usually still offline at this moment: the socket follows
+                // the link by a few seconds. Sent now if it can be, otherwise
+                // when the connection next comes online.
+                val sent = connectionPhase == ConnectionPhase.ONLINE &&
+                    panelApiClient?.reportEvent(message, level = "info") == true
+                pendingLinkEvent = if (sent) null else message
+            },
+        )
     }
 
     /**

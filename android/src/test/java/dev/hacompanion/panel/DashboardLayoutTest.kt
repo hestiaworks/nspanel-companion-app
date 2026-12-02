@@ -322,4 +322,58 @@ class DashboardLayoutTest {
         assertEquals(true, builtin.intercomNoiseSuppression)
         assertEquals(true, builtin.intercomAutoGain)
     }
+
+    @Test
+    fun `a layout carries how often to reconnect and what to do when the link is lost`() {
+        val json = """
+            {"schema_version":1,"revision":"wifi","default_page_id":"p",
+             "pages":[{"id":"p","widgets":[]}],
+             "wifi_reconnect_every_minutes":15,"wifi_lost_reconnect":false,
+             "wifi_lost_every_minutes":10}
+        """.trimIndent()
+        val layout = DashboardLayout.parse(json)
+        assertEquals(15, layout.wifiReconnectEveryMinutes)
+        assertEquals(false, layout.wifiLostReconnect)
+        assertEquals(10, layout.wifiLostEveryMinutes)
+        assertEquals(layout, DashboardLayout.parse(layout.toJson().toString()))
+    }
+
+    /**
+     * Older integrations send none of these, and the panel must still try to
+     * get back onto a network it has lost: nobody can be told while it is off.
+     */
+    @Test
+    fun `a layout without the wifi timings gets the defaults`() {
+        val layout = DashboardLayout.parse(
+            """{"schema_version":1,"revision":"old","pages":[{"id":"p","widgets":[]}]}""",
+        )
+        assertEquals(30, layout.wifiReconnectEveryMinutes)
+        assertEquals(true, layout.wifiLostReconnect)
+        assertEquals(2, layout.wifiLostEveryMinutes)
+        val builtin = DashboardLayout.default()
+        assertEquals(30, builtin.wifiReconnectEveryMinutes)
+        assertEquals(true, builtin.wifiLostReconnect)
+        assertEquals(2, builtin.wifiLostEveryMinutes)
+    }
+
+    /** Only the listed choices: anything else is a mistake, not a request. */
+    @Test
+    fun `wifi timings outside the offered choices fall back to the defaults`() {
+        val layout = DashboardLayout.parse(
+            """{"schema_version":1,"revision":"odd","pages":[{"id":"p","widgets":[]}],
+               "wifi_reconnect_every_minutes":7,"wifi_lost_every_minutes":0}""",
+        )
+        assertEquals(30, layout.wifiReconnectEveryMinutes)
+        assertEquals(2, layout.wifiLostEveryMinutes)
+        listOf(10, 15, 30, 60).forEach { minutes ->
+            assertEquals(minutes, DashboardLayout.parse(
+                """{"schema_version":1,"revision":"r","pages":[{"id":"p","widgets":[]}],"wifi_reconnect_every_minutes":$minutes}""",
+            ).wifiReconnectEveryMinutes)
+        }
+        listOf(2, 5, 10, 15).forEach { minutes ->
+            assertEquals(minutes, DashboardLayout.parse(
+                """{"schema_version":1,"revision":"r","pages":[{"id":"p","widgets":[]}],"wifi_lost_every_minutes":$minutes}""",
+            ).wifiLostEveryMinutes)
+        }
+    }
 }

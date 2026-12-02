@@ -1,7 +1,11 @@
 package dev.hacompanion.panel
 
 import android.content.Context
+import android.net.wifi.SupplicantState
+import android.net.wifi.WifiConfiguration
 import android.net.wifi.WifiManager
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 
@@ -16,7 +20,9 @@ import android.util.Log
  * Reconnecting rather than toggling the radio: `disconnect()` followed by
  * `reconnect()` re-runs Android's own network selection and takes seconds,
  * where turning WiFi off and on again took three and a half minutes when it
- * was done by hand.
+ * was done by hand. A lost link is the exception: when Android has parked
+ * the saved network after failed handshakes, reconnecting does nothing, and
+ * switching the radio off and on is the only lever an ordinary app has left.
  */
 class LinkWatch(context: Context) {
 
@@ -28,6 +34,8 @@ class LinkWatch(context: Context) {
     private var lastAttempt = 0L
     private var attempts = 0
     private var reported = false
+    private val lost = LostLinkTracker()
+    private val handler = Handler(Looper.getMainLooper())
 
     /** The signal as it reads now, or null if it cannot be read. */
     val rssi: Int? get() = runCatching { wifi?.connectionInfo?.rssi }.getOrNull()
@@ -58,12 +66,48 @@ class LinkWatch(context: Context) {
      *
      * [onGivingUp] is called with a message the moment reconnecting has been
      * tried enough times without improvement — once, not on every look.
+     * [onRecord] receives what is worth keeping in the health journal: each
+     * attempt on a lost link and what was seen when it was made. [onBack] is
+     * called once when a link that was lost long enough to matter returns.
      */
-    fun check(layout: DashboardLayout, onGivingUp: (String) -> Unit) {
-        val reading = rssi ?: return
+    fun check(
+        layout: DashboardLayout,
+        onGivingUp: (String) -> Unit,
+        onRecord: (String) -> Unit = {},
+        onBack: (String) -> Unit = {},
+    ) {
+        val manager = wifi ?: return
+        val info = runCatching { manager.connectionInfo }.getOrNull()
+        val radioOn = runCatching { manager.isWifiEnabled }.getOrDefault(true)
         val now = SystemClock.elapsedRealtime()
+        val condition = LinkPolicy.condition(
+            layout,
+            radioOn = radioOn,
+            supplicantCompleted = info?.supplicantState == SupplicantState.COMPLETED,
+            networkId = info?.networkId ?: -1,
+            rssiDbm = info?.rssi ?: LinkPolicy.NO_SIGNAL_DBM,
+        )
 
-        if (!LinkPolicy.isPoor(layout, reading)) {
+        when (val step = lost.observe(condition, now, layout)) {
+            is LostLinkTracker.Step.Attempt -> attemptLost(step.number, radioOn, info?.supplicantState, onRecord)
+            is LostLinkTracker.Step.Back -> {
+                val message = LinkPolicy.backAfterLost(step.lostForMs, step.attempts)
+                Log.i(TAG, message)
+                onBack(message)
+            }
+            LostLinkTracker.Step.None -> Unit
+        }
+
+        // A link that is not there is not a weak one. While it is lost, the
+        // poor-signal path neither acts nor keeps its clock running, so the
+        // five-minute wait starts afresh from a real reading once it returns.
+        if (lost.isLost || condition == LinkCondition.OFF) {
+            poorSince = 0L
+            return
+        }
+        val reading = info?.rssi ?: return
+
+        if (condition != LinkCondition.POOR) {
             // Recovered, or never poor. Forget everything: the next bad spell
             // is a fresh problem and deserves its own five attempts.
             if (poorSince != 0L) Log.i(TAG, "Signal recovered at $reading dBm")
@@ -83,7 +127,7 @@ class LinkWatch(context: Context) {
             return
         }
         val sinceLastAttempt = if (lastAttempt == 0L) Long.MAX_VALUE / 2 else now - lastAttempt
-        if (!LinkPolicy.shouldReassociate(now - poorSince, sinceLastAttempt, attempts)) return
+        if (!LinkPolicy.shouldReassociate(now - poorSince, sinceLastAttempt, attempts, LinkPolicy.cooldownMs(layout))) return
 
         lastAttempt = now
         attempts += 1
@@ -92,6 +136,73 @@ class LinkWatch(context: Context) {
             wifi?.disconnect()
             wifi?.reconnect()
         }.onFailure { Log.w(TAG, "Could not reconnect", it) }
+    }
+
+    /**
+     * One attempt at getting a lost link back, and a record of what was seen.
+     *
+     * The observation matters as much as the action: whether toggling the
+     * radio really clears a parked network on this hardware is not yet
+     * known, and the journal is where that will be learned.
+     */
+    private fun attemptLost(number: Int, radioOn: Boolean, state: SupplicantState?, onRecord: (String) -> Unit) {
+        val saved = savedNetworkStatus()
+        // Unknown unless at least one network's status could actually be
+        // read: a list of failed reflections says nothing either way.
+        val parked = saved?.mapNotNull { it.selection }?.takeIf { it.isNotEmpty() }
+            ?.any { it.temporarilyDisabled }
+        val action = LinkPolicy.lostAction(number, parked, radioOn)
+        val seen = saved?.takeIf { it.isNotEmpty() }?.joinToString("; ") { it.describe() }
+            ?: if (saved == null) "saved network status unreadable" else "no saved networks"
+        val message = "WiFi lost: attempt $number, ${action.name.lowercase()}; " +
+            "radio ${if (radioOn) "on" else "off"}, supplicant ${state ?: "unknown"}; $seen"
+        Log.w(TAG, message)
+        onRecord(message)
+        when (action) {
+            LostAction.RECONNECT -> runCatching { wifi?.reconnect() }
+                .onFailure { onRecord("WiFi reconnect failed: ${it.javaClass.simpleName}") }
+            LostAction.TOGGLE -> {
+                val off = runCatching { wifi?.setWifiEnabled(false) }.getOrNull()
+                // Three seconds lets the supplicant actually go down; turning
+                // it straight back on can be folded into a no-op.
+                handler.postDelayed({
+                    val on = runCatching { wifi?.setWifiEnabled(true) }.getOrNull()
+                    if (off != true || on != true) onRecord("WiFi toggle: off=$off on=$on")
+                }, TOGGLE_OFF_MS)
+            }
+        }
+    }
+
+    /**
+     * What Android thinks of each saved network, or null if it will not say.
+     *
+     * The selection status is a hidden API, so it is read by reflection and
+     * any failure means "unknown". On this panel's Android 8.1 hidden APIs
+     * are not yet restricted; on a later release this may simply return null,
+     * and the every-second-attempt toggle still covers that case.
+     */
+    private fun savedNetworkStatus(): List<SavedNetwork>? = runCatching {
+        val configs = wifi?.configuredNetworks ?: return@runCatching null
+        configs.map { config -> SavedNetwork(config.SSID.orEmpty().trim('"'), selectionStatus(config)) }
+    }.getOrNull()
+
+    private fun selectionStatus(config: WifiConfiguration): Selection? = runCatching {
+        val status = WifiConfiguration::class.java.getMethod("getNetworkSelectionStatus").invoke(config)
+            ?: return@runCatching null
+        val type = status.javaClass
+        val temporarily = type.getMethod("isNetworkTemporaryDisabled").invoke(status) as Boolean
+        val text = runCatching { type.getMethod("getNetworkStatusString").invoke(status) as String? }.getOrNull()
+        val reason = runCatching { type.getMethod("getNetworkDisableReasonString").invoke(status) as String? }.getOrNull()
+        Selection(temporarily, text, reason)
+    }.getOrNull()
+
+    private data class Selection(val temporarilyDisabled: Boolean, val status: String?, val reason: String?)
+
+    private data class SavedNetwork(val ssid: String, val selection: Selection?) {
+        fun describe(): String = when (selection) {
+            null -> "$ssid: status unknown"
+            else -> "$ssid: ${selection.status ?: "?"} (${selection.reason ?: "?"})"
+        }
     }
 
     /**
@@ -109,5 +220,8 @@ class LinkWatch(context: Context) {
         reported = false
     }
 
-    private companion object { const val TAG = "NSPanelLink" }
+    private companion object {
+        const val TAG = "NSPanelLink"
+        const val TOGGLE_OFF_MS = 3_000L
+    }
 }
