@@ -73,6 +73,8 @@ fun BoxScope.NotificationLayer(
     actions: NotificationLayerActions,
     /** How long this banner stays: its own duration, or the panel's setting. */
     bannerMs: (PanelNotification) -> Long = { BANNER_MS },
+    /** Home Assistant's clock, projected on the panel: what a question's countdown runs on. */
+    clock: () -> Long = System::currentTimeMillis,
 ) {
     when (showing) {
         null -> Unit
@@ -80,7 +82,12 @@ fun BoxScope.NotificationLayer(
             NotificationBanner(showing.item, showing.more, actions, bannerMs(showing.item))
         }
         is Showing.Sheet -> key(showing.item.id) {
-            ImportantSheet(showing.item, showing.position, showing.of, time(showing.item.at), actions)
+            val phase = showing.phase
+            if (phase != null) {
+                ConfirmationSheet(showing.item, showing.position, showing.of, time(showing.item.at), phase, clock, actions)
+            } else {
+                ImportantSheet(showing.item, showing.position, showing.of, time(showing.item.at), actions)
+            }
         }
     }
 }

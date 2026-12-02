@@ -7,6 +7,7 @@ import dev.hacompanion.panel.NotificationTime
 import dev.hacompanion.panel.PanelNotification
 import dev.hacompanion.panel.QuestionPhase
 import dev.hacompanion.panel.Showing
+import dev.hacompanion.panel.isQuestion
 import dev.hacompanion.panel.ui.notify.NotificationActions
 import dev.hacompanion.panel.ui.notify.NotificationDetailScreen
 import dev.hacompanion.panel.ui.notify.NotificationLayer
@@ -183,6 +184,8 @@ fun DashboardRoot(
     PanelThemeProvider(ui.dark) {
         val zone = ui.timezone
         val now = ui.serverTimeMs + (SystemClock.elapsedRealtime() - ui.syncedAtElapsedMs)
+        // The strip's clock, read afresh: what a question's countdown ticks on.
+        val clock = { ui.serverTimeMs + (SystemClock.elapsedRealtime() - ui.syncedAtElapsedMs) }
         Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(LocalPanelColors.current.canvas)) {
             // The strip is on every page, which is what makes it the place
@@ -196,7 +199,12 @@ fun DashboardRoot(
             val screen = ui.notificationScreen
             val opened = (screen as? NotificationScreen.Detail)?.let { open -> ui.notifications.firstOrNull { it.id == open.id } }
             if (opened != null) {
-                NotificationDetailScreen(opened, NotificationTime.detail(opened.at, now, zone), actions)
+                NotificationDetailScreen(
+                    opened, NotificationTime.detail(opened.at, now, zone), actions,
+                    phase = if (opened.isQuestion) ui.questionPhases[opened.id] ?: QuestionPhase.Open else null,
+                    clock = clock,
+                    onAnswer = { actions.answerAction(opened.id, it) },
+                )
             } else if (screen != null) {
                 NotificationListScreen(ui.notifications, { NotificationTime.list(it, now, zone) }, actions)
             } else if (ui.callPhase != CallPhase.IDLE) {
@@ -239,6 +247,7 @@ fun DashboardRoot(
         NotificationLayer(
             ui.notificationShowing, { NotificationTime.clock(it, zone) }, actions,
             bannerMs = { NotificationPolicy.bannerMs(it, ui.layout.notifications) },
+            clock = clock,
         )
         }
     }

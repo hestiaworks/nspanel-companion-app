@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import dev.hacompanion.panel.PanelNotification
+import dev.hacompanion.panel.QuestionPhase
 import dev.hacompanion.panel.ui.components.PanelText
 import dev.hacompanion.panel.ui.theme.LocalPanelColors
 
@@ -157,8 +158,10 @@ private fun ListRow(item: PanelNotification, at: String, onTap: () -> Unit) {
                     )
                     if (item.important) Pill("IMPORTANT", 11, 0.12f, colors.cardSecondary, colors.ink, horizontal = 7, vertical = 4)
                 }
-                if (item.title.isNotBlank()) {
-                    PanelText(item.message, 15.sp, Modifier.padding(top = 4.dp), muted = true, maxLines = 1)
+                // An answered question says how it ended, in place of what it asked.
+                val second = item.result ?: item.message.takeIf { item.title.isNotBlank() }
+                if (second != null) {
+                    PanelText(second, 15.sp, Modifier.padding(top = 4.dp), muted = true, maxLines = 1)
                 }
             }
             Box(Modifier.width(96.dp).fillMaxHeight().padding(end = 24.dp), contentAlignment = Alignment.CenterEnd) {
@@ -183,14 +186,28 @@ private fun Empty() {
     }
 }
 
-/** One notification, opened. Delete does not ask: it is one thing, already open. */
+/**
+ * One notification, opened. Delete does not ask: it is one thing, already open.
+ *
+ * A question can be answered here as on its sheet, with the same buttons in
+ * the same phases, while it has no result and its countdown, if any, has
+ * not run out.
+ */
 @Composable
 fun NotificationDetailScreen(
     item: PanelNotification,
     when_: String,
     actions: NotificationListActions,
+    /** Where a question is in its answering; null for anything else. */
+    phase: QuestionPhase? = null,
+    /** Home Assistant's clock, projected on the panel, as the sheet's countdown uses. */
+    clock: () -> Long = System::currentTimeMillis,
+    onAnswer: (action: String) -> Unit = {},
 ) {
     val colors = LocalPanelColors.current
+    val until = item.countdownUntilMs
+    val now = rememberCountdownNow(until.takeIf { phase != null && item.result == null }, clock)
+    val answerable = phase != null && item.result == null && (until == null || now < until)
     Column(Modifier.fillMaxSize().background(colors.canvas)) {
         Header(leading = { HeaderCell("‹", 34, leftRule = false, onTap = actions::backToList) }) {
             PanelText(item.title.ifBlank { "Notification" }, 24.sp, bold = true, maxLines = 1, lineHeight = 26.sp)
@@ -203,7 +220,23 @@ fun NotificationDetailScreen(
             Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
                 .padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 22.dp),
         ) {
+            if (answerable && until != null) {
+                Row(
+                    Modifier.padding(bottom = 12.dp),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item.countdownLabel?.takeIf(String::isNotBlank)?.let { PanelText(it, 17.sp, muted = true, maxLines = 1) }
+                    PanelText(QuestionCountdown.text(until, now), 22.sp, bold = true, maxLines = 1, lineHeight = 22.sp)
+                }
+            }
             PanelText(item.message, 19.sp, lineHeight = 28.5.sp)
+            item.result?.let { PanelText(it, 17.sp, Modifier.padding(top = 12.dp), semibold = true, muted = true) }
+            if (answerable && phase == QuestionPhase.Failed) FailedLine()
+        }
+        if (answerable && phase != null) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+            QuestionButtons(item.buttons, phase, enabled = true, onAnswer = onAnswer)
         }
         Footer(
             left = "MARK UNREAD", leftInk = colors.ink, onLeft = { actions.markUnread(item.id) },
