@@ -236,10 +236,19 @@ class PanelApiClient(
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             socket = null
-            if (response?.code == 401) {
-                stopped = true
-                handler.post { onStatus(ConnectionStatus(ConnectionPhase.AUTH_FAILED, "Panel authorization was revoked")) }
-            } else handler.post { retry(t.message?.take(80) ?: "Connection failed") }
+            // A 401 here is not proof the pairing is gone. Home Assistant
+            // answers 401 for a few moments while it starts, before the
+            // integration has loaded its panels, and treating that as a
+            // revocation unpaired panels after a power cut. So it is retried
+            // like any other failure. The pairing is cleared only by a
+            // "revoked" message on a live socket, or by the heartbeat being
+            // told in so many words that this panel is revoked or unknown.
+            val reason = when (response?.code) {
+                401 -> "Home Assistant refused the panel (401), possibly still starting"
+                null -> t.message?.take(80) ?: "Connection failed"
+                else -> "Home Assistant answered ${response.code}"
+            }
+            handler.post { retry(reason) }
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {

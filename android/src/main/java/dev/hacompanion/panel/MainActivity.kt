@@ -100,6 +100,7 @@ class MainActivity : Activity() {
     private var connectionPhase = ConnectionPhase.NOT_CONFIGURED
     private var offlineSinceMs = 0L
     private var lastWatchdogRecoveryMs = 0L
+
     private var serverTimeMs = System.currentTimeMillis()
     private var serverTimeSyncedAtMs = 0L
     private var serverTimezone = java.util.TimeZone.getDefault().id
@@ -194,6 +195,7 @@ class MainActivity : Activity() {
     private val watchdog = object : Runnable {
         override fun run() {
             checkWatchdog()
+            checkHeartbeat()
             checkLink()
             watchdogHandler.postDelayed(this, WATCHDOG_INTERVAL_MS)
         }
@@ -744,10 +746,11 @@ class MainActivity : Activity() {
         PanelProvisioningStore(this).load()?.let { credentials ->
             panelApiClient = PanelApiClient(
                 credentials,
-                onStatus = { status ->
-                    updateConnectionStatus(status)
-                    if (status.phase == ConnectionPhase.AUTH_FAILED) handlePairingRevoked()
-                },
+                // A refused socket is retried, not taken as an unpairing:
+                // Home Assistant refuses for a moment while it starts. The
+                // pairing is cleared only by onRevoked below, or by the
+                // heartbeat being told the panel is revoked or unknown.
+                onStatus = ::updateConnectionStatus,
                 onInitialStates = ::activateInitialStates,
                 onEntityChanged = ::activateEntityState,
                 onDoorbellEvent = ::showDoorbellEvent,
@@ -1116,6 +1119,9 @@ class MainActivity : Activity() {
             diagnostics = ::buildDiagnosticReport,
             onLayout = ::activateDashboardLayout,
             onPanelIdentity = { name -> dashboardView.setPanelIdentity(name, credentials.panelId) },
+            // Called only when Home Assistant names the reason as revoked or
+            // unknown_panel. A bare 401, which it gives while starting, is
+            // backed off inside the client and never reaches here.
             onAuthenticationFailed = {
                 handlePairingRevoked()
             },
@@ -1556,6 +1562,23 @@ class MainActivity : Activity() {
             healthJournal.record("link", message)
             panelApiClient?.reportEvent(message)
         }
+    }
+
+    /**
+     * Restart the heartbeat if its loop has stopped turning.
+     *
+     * One panel's heartbeat stopped for eleven hours while its websocket
+     * stayed connected, so the panel looked online and was not reporting.
+     * The cause was never found; this makes sure it cannot last.
+     */
+    private fun checkHeartbeat() {
+        val client = panelSyncClient ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (!client.stalled(now)) return
+        val since = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
+            .format(java.util.Date(System.currentTimeMillis() - (now - client.lastAttemptAt)))
+        healthJournal.record("sync", "Heartbeat stalled since $since; restarting")
+        startPanelSync()
     }
 
     /**
