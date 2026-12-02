@@ -65,8 +65,8 @@ object ConfirmationSize {
     /** The band along the top edge that empties as time runs out. */
     val band: Dp = 6.dp
     val top: Dp = 18.dp
-    /** Pill and time on the left; the countdown's label over its 34 px figure on the right. */
-    val header: Dp = 50.dp
+    /** One row, as tall as the countdown's 34 px figure: pill, time, label, figure. */
+    val header: Dp = 34.dp
     val titleGap: Dp = 12.dp
     /** 28 px at a line height of 1.12. */
     val titleLine: Dp = 31.36.dp
@@ -83,10 +83,10 @@ object ConfirmationSize {
 
 /** A question's countdown, worked out on the panel from the projected Home Assistant clock. */
 object QuestionCountdown {
-    /** Minutes and seconds left, "04:05"; minutes run past 59 rather than gaining an hour. A part second counts whole. */
+    /** Minutes and seconds left, "4:05" as drawn; minutes run past 59 rather than gaining an hour. A part second counts whole. */
     fun text(untilMs: Long, nowMs: Long): String {
         val seconds = ((untilMs - nowMs).coerceAtLeast(0L) + 999L) / 1000L
-        return "${(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}"
+        return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
     }
 
     /** How much of the band is left: full when it was sent, empty when time is up. */
@@ -183,8 +183,22 @@ internal fun BoxScope.ConfirmationSheet(
                     if (of > 1) "$time · $position OF $of" else time,
                     13.sp, semibold = true, muted = true, letterSpacing = 0.12.em, maxLines = 1,
                 )
-                Box(Modifier.weight(1f))
-                if (until != null) Countdown(item.countdownLabel, until, now)
+                // The label takes what is left and gives way first; without one, nothing is kept for it.
+                val label = item.countdownLabel?.takeIf { until != null && !timeUp && it.isNotBlank() }
+                if (label != null) {
+                    PanelText(
+                        label.uppercase(), 13.sp, Modifier.weight(1f), semibold = true, muted = true,
+                        letterSpacing = 0.12.em, maxLines = 1, align = TextAlign.End,
+                    )
+                } else {
+                    Box(Modifier.weight(1f))
+                }
+                if (until != null) {
+                    PanelText(
+                        if (timeUp) "Time’s up" else QuestionCountdown.text(until, now),
+                        34.sp, bold = true, maxLines = 1, lineHeight = 34.sp,
+                    )
+                }
             }
             PanelText(
                 item.title.ifBlank { "Notification" }, 28.sp, Modifier.padding(top = ConfirmationSize.titleGap),
@@ -200,21 +214,6 @@ internal fun BoxScope.ConfirmationSheet(
         }
         Box(Modifier.padding(top = ConfirmationSize.buttonsGap).fillMaxWidth().height(ConfirmationSize.stroke).background(colors.line))
         QuestionButtons(item.buttons, phase, enabled = !timeUp) { actions.answerAction(item.id, it) }
-    }
-}
-
-/** The label over the figure, right-aligned; "Time’s up" in the figure's place once it has run out. */
-@Composable
-private fun Countdown(label: String?, until: Long, now: Long) {
-    Column(horizontalAlignment = Alignment.End) {
-        if (now >= until) {
-            PanelText("Time’s up", 34.sp, bold = true, maxLines = 1, lineHeight = 34.sp)
-        } else {
-            if (!label.isNullOrBlank()) {
-                PanelText(label.uppercase(), 13.sp, semibold = true, muted = true, letterSpacing = 0.12.em, maxLines = 1, lineHeight = 16.sp)
-            }
-            PanelText(QuestionCountdown.text(until, now), 34.sp, bold = true, maxLines = 1, lineHeight = 34.sp)
-        }
     }
 }
 
@@ -253,8 +252,8 @@ internal fun QuestionButtons(
         val coloured = live || button.action == sending
         val (fill, ink) = when {
             !coloured -> colors.card to colors.disabled
+            // Destructive is the only coloured one, as in every confirm; primary is drawn as normal.
             button.style == "destructive" -> colors.danger to colors.onAccent
-            button.style == "primary" -> colors.accent to colors.onAccent
             else -> colors.card to colors.ink
         }
         Triple(button, fill, ink)
@@ -278,7 +277,7 @@ internal fun QuestionButtons(
                 } else {
                     PanelText(
                         button.title, 21.sp, Modifier.padding(horizontal = 8.dp),
-                        bold = button.style != "normal", semibold = button.style == "normal",
+                        bold = button.style == "destructive", semibold = button.style != "destructive",
                         color = ink, maxLines = 1, align = TextAlign.Center,
                     )
                 }

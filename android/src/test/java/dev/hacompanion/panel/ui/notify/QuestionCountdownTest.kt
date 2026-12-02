@@ -7,16 +7,16 @@ import org.junit.Test
 class QuestionCountdownTest {
 
     @Test
-    fun `mm ss and minutes past an hour`() {
-        assertEquals("04:05", QuestionCountdown.text(245_000, 0))
+    fun `m ss as drawn and minutes past an hour`() {
+        assertEquals("4:05", QuestionCountdown.text(245_000, 0))
         assertEquals("75:00", QuestionCountdown.text(4_500_000, 0))
-        assertEquals("00:00", QuestionCountdown.text(0, 5_000))
+        assertEquals("0:00", QuestionCountdown.text(0, 5_000))
     }
 
     @Test
-    fun `a part second still counts as a second, so 00 00 is time up`() {
-        assertEquals("00:01", QuestionCountdown.text(1_000, 1))
-        assertEquals("00:00", QuestionCountdown.text(1_000, 1_000))
+    fun `a part second still counts as a second, so 0 00 is time up`() {
+        assertEquals("0:01", QuestionCountdown.text(1_000, 1))
+        assertEquals("0:00", QuestionCountdown.text(1_000, 1_000))
     }
 
     @Test
