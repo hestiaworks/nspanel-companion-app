@@ -26,6 +26,10 @@ class PanelApiClient(
     private val onCommand: (String, JSONObject) -> Unit = { _, _ -> },
     private val onNotification: (JSONObject) -> Unit = {},
     private val onNotificationSync: (List<Pair<String, List<String>>>, Boolean) -> Unit = { _, _ -> },
+    private val onNotificationAnswered: (Answered) -> Unit = {},
+    private val onNotificationCleared: (Cleared) -> Unit = {},
+    /** Role to entity id; empty when Backup power is not installed. */
+    private val onBackupPower: (Map<String, String>) -> Unit = {},
     private val onRevoked: () -> Unit = {},
     private val onHistory: (HistorySeries) -> Unit = {},
     private val onRoster: (List<IntercomPeer>) -> Unit = {},
@@ -94,6 +98,10 @@ class PanelApiClient(
     /** Tell the other panels, through Home Assistant, what was done here. */
     fun shareNotifications(action: String, ids: List<String>): Boolean =
         socket?.send(NotificationSync.message(action, ids).toString()) == true
+
+    /** Answer a question; false when there is no connection to carry it. */
+    fun answerNotification(id: String, tag: String?, action: String): Boolean =
+        socket?.send(QuestionProtocol.answer(id, tag, action).toString()) == true
 
     fun callPanel(panelId: String) = sendIntercom("intercom_call", JSONObject().put("panel_id", panelId))
     fun answerCall(callId: String) = sendIntercom("intercom_answer", JSONObject().put("call_id", callId))
@@ -223,6 +231,9 @@ class PanelApiClient(
                     val replay = NotificationSync.isReplay(message)
                     if (actions.isNotEmpty() || replay) handler.post { onNotificationSync(actions, replay) }
                 }
+                "notification_answered" -> QuestionProtocol.answered(message)?.let { handler.post { onNotificationAnswered(it) } }
+                "notification_cleared" -> QuestionProtocol.cleared(message)?.let { handler.post { onNotificationCleared(it) } }
+                "backup_power" -> QuestionProtocol.roles(message).let { handler.post { onBackupPower(it) } }
                 "command" -> message.optString("command").takeIf(String::isNotBlank)?.let { name ->
                     handler.post { onCommand(name, message) }
                 }

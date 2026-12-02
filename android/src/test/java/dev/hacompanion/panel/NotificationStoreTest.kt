@@ -120,4 +120,24 @@ class NotificationStoreTest {
         store.add(note("a")); store.markRead("a"); store.clearAll()
         assertEquals(3, heard)
     }
+
+    @Test
+    fun `a new notification with a tag replaces the old one`() {
+        val s = store(); s.add(note("n1").copy(tag = "t")); s.add(note("n2").copy(tag = "t"))
+        assertEquals(listOf("n2"), s.items().map { it.id })
+        assertEquals(listOf("n2"), s.idsWithTag("t"))
+    }
+
+    @Test
+    fun `buttons countdown and result survive a restart`() {
+        val m = InMemoryStorage(); val s = NotificationStore(m)
+        s.add(note("n1").copy(tag = "t", buttons = listOf(NotificationButton("KEEP", "Keep on", "primary")),
+            countdownUntilMs = 1_000L, countdownLabel = "AC turns off in"))
+        s.markAnswered("n1", "Keep on · answered on Kitchen panel")
+        val back = NotificationStore(m).find("n1")!!
+        assertEquals(listOf("KEEP", "Keep on · answered on Kitchen panel", true),
+            listOf(back.buttons[0].action, back.result, back.read))
+        assertEquals(listOf<Any?>("t", 1_000L, "AC turns off in", true),
+            listOf(back.tag, back.countdownUntilMs, back.countdownLabel, back.isQuestion))
+    }
 }

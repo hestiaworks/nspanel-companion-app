@@ -771,6 +771,11 @@ class MainActivity : Activity() {
                 onNotificationSync = { actions, replay ->
                     notificationOutbox.received(actions, replay, notifications::applyShared)
                 },
+                // B2: the question's lifecycle in NotificationCenter.
+                onNotificationAnswered = { _ -> },
+                onNotificationCleared = { _ -> },
+                // B4: dashboardView.setBackupPower.
+                onBackupPower = { _ -> },
                 onRevoked = ::handlePairingRevoked,
                 onRoster = dashboardView::setRoster,
                 onRing = ring@{ callId, name, ring, volume, test ->
@@ -1268,6 +1273,7 @@ class MainActivity : Activity() {
      */
     private fun receiveNotification(data: org.json.JSONObject) {
         val message = data.optString("message").takeIf(String::isNotBlank) ?: return
+        val countdown = QuestionProtocol.countdown(data)
         val item = PanelNotification(
             id = data.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
             title = data.optString("title"),
@@ -1278,6 +1284,10 @@ class MainActivity : Activity() {
             durationSeconds = data.optInt("duration").takeIf { data.has("duration") && it > 0 },
             repeatEverySeconds = data.optInt("repeat_every").takeIf { data.has("repeat_every") },
             repeatTimes = data.optInt("repeat_times").takeIf { data.has("repeat_times") },
+            tag = data.optString("tag").takeIf(String::isNotBlank),
+            buttons = QuestionProtocol.buttons(data),
+            countdownUntilMs = countdown?.first,
+            countdownLabel = countdown?.second,
         )
         val treatment = alertTreatment(Kind.NOTIFICATION, item.important)
         if (treatment != Treatment.SUPPRESS) lightTheScreen("nspanel:notification")

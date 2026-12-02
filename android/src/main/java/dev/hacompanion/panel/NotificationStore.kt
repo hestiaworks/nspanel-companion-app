@@ -5,6 +5,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
+/** One answer a question offers. [style] is "normal", "primary" or "danger". */
+data class NotificationButton(val action: String, val title: String, val style: String)
+
 /** One notification as the panel keeps it. */
 data class PanelNotification(
     val id: String,
@@ -24,7 +27,18 @@ data class PanelNotification(
     val durationSeconds: Int? = null,
     val repeatEverySeconds: Int? = null,
     val repeatTimes: Int? = null,
+    /** Names what a later message may replace or clear. */
+    val tag: String? = null,
+    /** Present on a question. */
+    val buttons: List<NotificationButton> = emptyList(),
+    /** When a question ends, in epoch milliseconds, and what to call the wait. */
+    val countdownUntilMs: Long? = null,
+    val countdownLabel: String? = null,
+    /** What stands in place of the buttons once it is answered or cleared. */
+    val result: String? = null,
 )
+
+val PanelNotification.isQuestion: Boolean get() = buttons.isNotEmpty()
 
 /** Where the store's JSON lives. A file on the panel; a field in a test. */
 interface NotificationStorage {
@@ -67,8 +81,17 @@ class NotificationStore(private val storage: NotificationStorage) {
 
     fun find(id: String): PanelNotification? = list.firstOrNull { it.id == id }
 
+    /** A new one replaces any with the same id, and any with the same tag. */
     fun add(item: PanelNotification) =
-        change { (listOf(item) + it.filterNot { old -> old.id == item.id }).take(LIMIT) }
+        change {
+            (listOf(item) + it.filterNot { old -> old.id == item.id || (item.tag != null && old.tag == item.tag) })
+                .take(LIMIT)
+        }
+
+    fun markAnswered(id: String, result: String) =
+        change { it.map { item -> if (item.id == id) item.copy(result = result, read = true) else item } }
+
+    fun idsWithTag(tag: String): List<String> = list.filter { it.tag == tag }.map { it.id }
 
     fun markRead(id: String) = change { it.map { item -> if (item.id == id) item.copy(read = true) else item } }
 
@@ -105,6 +128,11 @@ class NotificationStore(private val storage: NotificationStorage) {
                 at = value.optLong("at"),
                 read = value.optBoolean("read"),
                 sound = value.optString("sound").takeIf(String::isNotBlank),
+                tag = value.optString("tag").takeIf(String::isNotBlank),
+                buttons = QuestionProtocol.buttons(value),
+                countdownUntilMs = value.optLong("countdown_until_ms").takeIf { value.has("countdown_until_ms") },
+                countdownLabel = value.optString("countdown_label").takeIf(String::isNotBlank),
+                result = value.optString("result").takeIf(String::isNotBlank),
             )
         }
 
@@ -113,7 +141,16 @@ class NotificationStore(private val storage: NotificationStorage) {
                 put(JSONObject()
                     .put("id", item.id).put("title", item.title).put("message", item.message)
                     .put("important", item.important).put("at", item.at).put("read", item.read)
-                    .apply { item.sound?.let { put("sound", it) } })
+                    .apply {
+                        item.sound?.let { put("sound", it) }
+                        item.tag?.let { put("tag", it) }
+                        if (item.buttons.isNotEmpty()) put("actions", JSONArray(item.buttons.map { button ->
+                            JSONObject().put("action", button.action).put("title", button.title).put("style", button.style)
+                        }))
+                        item.countdownUntilMs?.let { put("countdown_until_ms", it) }
+                        item.countdownLabel?.let { put("countdown_label", it) }
+                        item.result?.let { put("result", it) }
+                    })
             }
         }.toString()
     }
