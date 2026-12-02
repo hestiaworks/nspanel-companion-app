@@ -3,6 +3,10 @@ package dev.hacompanion.panel
 import org.json.JSONObject
 import java.time.OffsetDateTime
 
+/** A string that is present and not blank; a JSON null is absent, not the text "null". */
+internal fun JSONObject.text(key: String): String? =
+    if (isNull(key)) null else optString(key).takeIf(String::isNotBlank)
+
 /** The word Home Assistant gave for an answer already given elsewhere. */
 data class Answered(
     val id: String,
@@ -36,18 +40,18 @@ object QuestionProtocol {
         val array = data.optJSONArray("actions") ?: return emptyList()
         return (0 until array.length()).mapNotNull { index ->
             val item = array.optJSONObject(index) ?: return@mapNotNull null
-            val action = item.optString("action").takeIf(String::isNotBlank) ?: return@mapNotNull null
-            val title = item.optString("title").takeIf(String::isNotBlank) ?: return@mapNotNull null
-            NotificationButton(action, title, item.optString("style").takeIf { it in STYLES } ?: "normal")
+            val action = item.text("action") ?: return@mapNotNull null
+            val title = item.text("title") ?: return@mapNotNull null
+            NotificationButton(action, title, item.text("style")?.takeIf { it in STYLES } ?: "normal")
         }.take(MAX_BUTTONS)
     }
 
     /** The moment it ends, in epoch milliseconds, and what to call it; none without an offset time. */
     fun countdown(data: JSONObject): Pair<Long, String>? {
         val value = data.optJSONObject("countdown") ?: return null
-        val until = runCatching { OffsetDateTime.parse(value.optString("until")).toInstant().toEpochMilli() }
+        val until = runCatching { OffsetDateTime.parse(value.text("until")).toInstant().toEpochMilli() }
             .getOrNull() ?: return null
-        return until to value.optString("label")
+        return until to value.text("label").orEmpty()
     }
 
     fun answer(id: String, tag: String?, action: String): JSONObject =
@@ -55,21 +59,20 @@ object QuestionProtocol {
             .apply { tag?.let { put("tag", it) } }.put("action", action)
 
     fun answered(message: JSONObject): Answered? {
-        val id = message.optString("id").takeIf(String::isNotBlank) ?: return null
-        fun text(key: String) = message.optString(key).takeIf(String::isNotBlank)
-        return Answered(id, text("tag"), text("action"), text("action_title"), text("by"),
-            message.optBoolean("already"), text("result"))
+        val id = message.text("id") ?: return null
+        return Answered(id, message.text("tag"), message.text("action"), message.text("action_title"), message.text("by"),
+            message.optBoolean("already"), message.text("result"))
     }
 
     fun cleared(message: JSONObject): Cleared? {
-        val tag = message.optString("tag").takeIf(String::isNotBlank) ?: return null
-        return Cleared(tag, message.optString("result").takeIf(String::isNotBlank))
+        val tag = message.text("tag") ?: return null
+        return Cleared(tag, message.text("result"))
     }
 
     /** Role to entity id; empty when Backup power is not installed. */
     fun roles(message: JSONObject): Map<String, String> {
         val entities = message.optJSONObject("entities") ?: return emptyMap()
         return entities.keys().asSequence()
-            .mapNotNull { role -> entities.optString(role).takeIf(String::isNotBlank)?.let { role to it } }.toMap()
+            .mapNotNull { role -> entities.text(role)?.let { role to it } }.toMap()
     }
 }

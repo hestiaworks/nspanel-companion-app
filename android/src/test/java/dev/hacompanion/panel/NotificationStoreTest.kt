@@ -140,4 +140,21 @@ class NotificationStoreTest {
         assertEquals(listOf<Any?>("t", 1_000L, "AC turns off in", true),
             listOf(back.tag, back.countdownUntilMs, back.countdownLabel, back.isQuestion))
     }
+
+    @Test
+    fun `an item stored before questions existed has the defaults`() {
+        val m = InMemoryStorage()
+        m.text = """[{"id":"old","title":"t","message":"m","important":false,"at":5,"read":false}]"""
+        val item = NotificationStore(m).find("old")!!
+        assertEquals(listOf<Any?>(null, emptyList<NotificationButton>(), null, null, null, false),
+            listOf(item.tag, item.buttons, item.countdownUntilMs, item.countdownLabel, item.result, item.isQuestion))
+    }
+
+    @Test
+    fun `a stored null is not the text null`() {
+        val m = InMemoryStorage()
+        m.text = """[{"id":"n","title":"t","message":"m","tag":null,"result":null,"sound":null}]"""
+        val item = NotificationStore(m).find("n")!!
+        assertEquals(listOf<String?>(null, null, null), listOf(item.tag, item.result, item.sound))
+    }
 }

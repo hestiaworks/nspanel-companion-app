@@ -119,7 +119,7 @@ class NotificationStore(private val storage: NotificationStorage) {
 
         fun parse(value: JSONObject?): PanelNotification? {
             value ?: return null
-            val id = value.optString("id").takeIf(String::isNotBlank) ?: return null
+            val id = value.text("id") ?: return null
             return PanelNotification(
                 id = id,
                 title = value.optString("title"),
@@ -127,12 +127,12 @@ class NotificationStore(private val storage: NotificationStorage) {
                 important = value.optBoolean("important"),
                 at = value.optLong("at"),
                 read = value.optBoolean("read"),
-                sound = value.optString("sound").takeIf(String::isNotBlank),
-                tag = value.optString("tag").takeIf(String::isNotBlank),
+                sound = value.text("sound"),
+                tag = value.text("tag"),
                 buttons = QuestionProtocol.buttons(value),
                 countdownUntilMs = value.optLong("countdown_until_ms").takeIf { value.has("countdown_until_ms") },
-                countdownLabel = value.optString("countdown_label").takeIf(String::isNotBlank),
-                result = value.optString("result").takeIf(String::isNotBlank),
+                countdownLabel = value.text("countdown_label"),
+                result = value.text("result"),
             )
         }
 

@@ -65,4 +65,22 @@ class QuestionProtocolTest {
     @Test
     fun `roles map each role to its entity`() = assertEquals(mapOf("ac" to "switch.ac"),
         QuestionProtocol.roles(JSONObject("""{"type":"backup_power","entities":{"ac":"switch.ac"}}""")))
+
+    @Test
+    fun `an answered message of nulls is the already answered line`() {
+        val a = QuestionProtocol.answered(JSONObject("""{"type":"notification_answered","id":"n1","tag":null,"action":null,"action_title":null,"by":null,"result":null,"already":true}"""))!!
+        assertNull(a.tag); assertNull(a.actionTitle); assertNull(a.by); assertNull(a.result)
+        assertEquals("Already answered", a.line())
+    }
+
+    @Test
+    fun `a cleared message with a null result has none`() =
+        assertEquals(Cleared("t", null), QuestionProtocol.cleared(JSONObject("""{"type":"notification_cleared","tag":"t","result":null}""")))
+
+    @Test
+    fun `null button and countdown text is absent`() {
+        val data = JSONObject("""{"actions":[{"action":"A","title":null},{"action":"B","title":"Two","style":null}],"countdown":{"until":"2026-12-02T14:08:00Z","label":null}}""")
+        assertEquals(listOf("B" to "normal"), QuestionProtocol.buttons(data).map { it.action to it.style })
+        assertEquals(1796220480000L to "", QuestionProtocol.countdown(data))
+    }
 }

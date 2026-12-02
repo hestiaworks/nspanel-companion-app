@@ -1284,7 +1284,7 @@ class MainActivity : Activity() {
             durationSeconds = data.optInt("duration").takeIf { data.has("duration") && it > 0 },
             repeatEverySeconds = data.optInt("repeat_every").takeIf { data.has("repeat_every") },
             repeatTimes = data.optInt("repeat_times").takeIf { data.has("repeat_times") },
-            tag = data.optString("tag").takeIf(String::isNotBlank),
+            tag = data.text("tag"),
             buttons = QuestionProtocol.buttons(data),
             countdownUntilMs = countdown?.first,
             countdownLabel = countdown?.second,
