@@ -57,6 +57,8 @@ data class PanelColors(
     val outageRed: Color,
     /** Ink on either pill. */
     val onOutage: Color,
+    /** A real cut on the Power screen's day bars, beside the hatched orange plan. */
+    val outageActual: Color,
 )
 
 val darkPanelColors = PanelColors(
@@ -81,6 +83,7 @@ val darkPanelColors = PanelColors(
     outageOrange = Color(0xFFFF9500),
     outageRed = Color(0xFFD24A3F),
     onOutage = Color(0xFF0E1012),
+    outageActual = Color(0xFF5B9BEF),
 )
 
 val lightPanelColors = PanelColors(
@@ -107,6 +110,8 @@ val lightPanelColors = PanelColors(
     outageOrange = Color(0xFFFF9500),
     outageRed = Color(0xFFD24A3F),
     onOutage = Color(0xFF0E1012),
+    // Drawn on dark only too; the mid blue reads against either track.
+    outageActual = Color(0xFF5B9BEF),
 )
 
 val LocalPanelColors = staticCompositionLocalOf { lightPanelColors }

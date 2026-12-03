@@ -195,6 +195,23 @@ data class PanelSize(
     /** Between bars: the spec draws rectangles in a row, not a solid block. */
     val historyBarGap: Dp = 2.dp,
 
+    /**
+     * The Power screen, literal from the canvas: header, battery band, the
+     * Grid / AC output cells, the outage band, then the two 24 h bars with
+     * their hour ticks in what is left.
+     */
+    val powerHeader: Dp = 56.dp,
+    val powerBattery: Dp = 132.dp,
+    val powerCells: Dp = 88.dp,
+    val powerOutage: Dp = 64.dp,
+    val powerBarsTop: Dp = 12.dp,
+    val powerBar: Dp = 26.dp,
+    val powerBarGap: Dp = 9.dp,
+    /** One line of 12 px tick labels. */
+    val powerTicks: Dp = 15.dp,
+    /** The bar's left column, where TODAY and TMRW sit. */
+    val powerBarLabel: Dp = 76.dp,
+
     /** Intercom, literal from section 7. */
     val intercomHeader: Dp = 52.dp,
     val intercomRow: Dp = 88.dp,

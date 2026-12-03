@@ -55,6 +55,8 @@ import dev.hacompanion.panel.ui.model.HistorySeries
 import dev.hacompanion.panel.ui.model.IntercomPeer
 import dev.hacompanion.panel.ui.model.controlCard
 import dev.hacompanion.panel.ui.pages.HistoryPage
+import dev.hacompanion.panel.ui.pages.PowerPage
+import dev.hacompanion.panel.ui.model.powerModel
 import dev.hacompanion.panel.ui.pages.IntercomPage
 import dev.hacompanion.panel.ui.pages.LightPage
 import dev.hacompanion.panel.ui.model.resolveEntity
@@ -365,6 +367,12 @@ private fun PageContent(
         return
     }
 
+    // The Power screen draws its own bands from the strip down, like weather.
+    if (only?.type == "power") {
+        PowerBody(page, ui, entities)
+        return
+    }
+
     // A light alone on its page gets the page rather than a quarter of it:
     // the same controls a sheet offers, at a size that can be used without
     // aiming. Anything else on the page and it is a tile like the rest.
@@ -432,6 +440,35 @@ private fun HistoryBody(
         zone = ui.timezone.toZoneId(),
         onRange = { actions.requestHistory(entityId, it) },
     )
+}
+
+/**
+ * The Power screen, on the HA clock the strip projects.
+ *
+ * Its own minute tick, read only here: the bars' now-marker and the band's
+ * countdown move without the rest of the dashboard recomposing. Entity
+ * updates arrive through [entities] as for any page.
+ */
+@Composable
+private fun PowerBody(page: DashboardPage, ui: DashboardUiState, entities: Map<String, EntityState>) {
+    var elapsed by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = ui.serverTimeMs + (SystemClock.elapsedRealtime() - ui.syncedAtElapsedMs).coerceAtLeast(0)
+            // To just past the next minute of the projected clock, so the
+            // page turns over with the strip's clock rather than up to a
+            // minute behind it.
+            delay(60_000L - Math.floorMod(now, 60_000L) + 50)
+            elapsed = SystemClock.elapsedRealtime()
+        }
+    }
+    val nowMs = ui.serverTimeMs + (elapsed - ui.syncedAtElapsedMs).coerceAtLeast(0)
+    val model = powerModel(ui.backupPower, entities, nowMs, ui.timezone)
+    if (model == null) {
+        EmptyPage(page.title, "Backup power isn't installed")
+        return
+    }
+    PowerPage(page.title, model)
 }
 
 private fun trimReading(value: Double): String =

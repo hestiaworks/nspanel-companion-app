@@ -31,6 +31,9 @@ class PanelColorsTest {
         assertEquals(Color(0xFFFF9500), lightPanelColors.outageOrange)
         assertEquals(Color(0xFFD24A3F), lightPanelColors.outageRed)
         assertEquals(Color(0xFF0E1012), lightPanelColors.onOutage)
+        // The Power screen's real cuts, beside the hatched orange plan.
+        assertEquals(Color(0xFF5B9BEF), darkPanelColors.outageActual)
+        assertEquals(Color(0xFF5B9BEF), lightPanelColors.outageActual)
     }
 
     @Test

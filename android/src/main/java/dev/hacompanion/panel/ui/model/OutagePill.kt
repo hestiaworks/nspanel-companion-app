@@ -52,7 +52,7 @@ fun outagePill(state: EntityState?, queue: EntityState?, nowMs: Long, zone: Time
     return OutagePill("${at(start)}–${at(end)}", urgent = start - nowMs <= HOUR_MS)
 }
 
-private fun instant(json: JSONObject, key: String): Long? =
+internal fun instant(json: JSONObject, key: String): Long? =
     json.optString(key).takeIf { it.isNotBlank() && it != "null" }?.let {
         runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull()
     }

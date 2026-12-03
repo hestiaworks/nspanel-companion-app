@@ -385,4 +385,11 @@ class DashboardLayoutTest {
         assertFalse(off.showOutagePill)
         assertFalse(DashboardLayout.parse(off.toJson().toString()).showOutagePill)
     }
+
+    @Test
+    fun aPowerPageParsesWithItsWidget() {
+        val layout = DashboardLayout.parse("""{"schema_version":1,"revision":"r","pages":[{"id":"power","title":"Backup power","widgets":[{"type":"power"}]}]}""")
+        assertEquals(listOf("power"), layout.pages.single().widgets.map { it.type })
+        assertEquals("power", DashboardLayout.parse(layout.toJson().toString()).pages.single().widgets.single().type)
+    }
 }
