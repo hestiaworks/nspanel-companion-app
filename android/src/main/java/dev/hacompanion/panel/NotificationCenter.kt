@@ -244,7 +244,11 @@ class NotificationCenter(
         val here = ids.filter { store.find(it) != null }
         if (here.isEmpty()) return
         when (action) {
-            "read" -> here.forEach { store.markRead(it); stopComingBack(it); queue.forget(it) }
+            // Read is not answered: a question waiting for its answer stays on screen.
+            "read" -> here.forEach {
+                store.markRead(it); stopComingBack(it)
+                if (store.find(it)?.let { item -> item.isQuestion && item.result == null } != true) queue.forget(it)
+            }
             // Back in the list and on the badge; not shown or rung again.
             "unread" -> here.forEach { store.markUnread(it) }
             "delete" -> here.forEach { store.delete(it); stopComingBack(it); forgetQuestion(it); queue.forget(it) }
@@ -253,8 +257,21 @@ class NotificationCenter(
         changed()
     }
 
-    /** Redraw from what is stored, as after a restart. */
-    fun refresh() = changed()
+    /**
+     * Redraw from what is stored, after a restart: a question still waiting
+     * goes back on screen, oldest first, without ringing — one within its
+     * countdown, or one without a countdown that nobody has read. It would
+     * otherwise sit in the list while its time ran out.
+     */
+    fun restore() {
+        store.items().asReversed()
+            .filter { it.isQuestion && it.result == null && waiting(it) }
+            .forEach { queue.arrive(it); leaveWhenTimeIsUp(it) }
+        changed()
+    }
+
+    private fun waiting(item: PanelNotification): Boolean =
+        if (item.countdownUntilMs != null) !timeUp(item) else !item.read
 
     override fun openNotifications() {
         queue.clearBanners()

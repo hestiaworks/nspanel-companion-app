@@ -375,7 +375,7 @@ class MainActivity : Activity() {
             { scheduleId -> panelApiClient?.deleteSchedule(scheduleId) == true },
             notifications,
         )
-        notifications.refresh()
+        notifications.restore()
         val demo = DemoHarness.apply(intent, dashboardView)
         demoMode = demo
         if (demo) {

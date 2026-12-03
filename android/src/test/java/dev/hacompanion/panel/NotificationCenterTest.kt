@@ -183,6 +183,49 @@ class NotificationCenterTest {
         assertNull(showing)
     }
 
+    // A restart is a new center over what the store kept.
+    @Test fun `after a restart an open question within its countdown is back on screen, silently`() {
+        store.add(question("q", until = 30_000)); now = 10_000; center().restore()
+        assertEquals(Showing.Sheet(question("q", until = 30_000), 1, 1, QuestionPhase.Open), showing)
+        assertTrue(played.isEmpty())
+    }
+
+    @Test fun `after a restart a restored question still leaves a minute after its time is up`() {
+        store.add(question("q", until = 30_000)); now = 10_000; center().restore(); runScheduled(79_999)
+        assertEquals("q", (showing as Showing.Sheet).item.id)
+        runScheduled(1); assertNull(showing)
+    }
+
+    @Test fun `after a restart a question within its countdown is back even when it was read`() {
+        store.add(question("q", until = 30_000)); store.markRead("q"); now = 10_000; center().restore()
+        assertEquals("q", (showing as Showing.Sheet).item.id)
+    }
+
+    @Test fun `after a restart a question past its countdown stays in the list`() {
+        store.add(question("q", until = 30_000)); now = 30_000; center().restore()
+        assertNull(showing)
+    }
+
+    @Test fun `after a restart an unread question without a countdown is back, a read one is not`() {
+        store.add(question("a", tag = "a")); store.add(question("b", tag = "b")); store.markRead("b")
+        center().restore()
+        assertEquals(Showing.Sheet(question("a", tag = "a"), 1, 1, QuestionPhase.Open), showing)
+        assertTrue(played.isEmpty())
+    }
+
+    @Test fun `after a restart answered questions and plain notifications are not shown again`() {
+        store.add(question("q")); store.markAnswered("q", "Keep on"); store.markUnread("q")
+        store.add(note("x", important = true)); store.add(note("y"))
+        center().restore()
+        assertNull(showing)
+    }
+
+    @Test fun `after a restart questions come back oldest first`() {
+        store.add(question("a", tag = "a")); store.add(question("b", tag = "b"))
+        center().restore()
+        assertEquals(Showing.Sheet(question("a", tag = "a"), 1, 2, QuestionPhase.Open), showing)
+    }
+
     @Test fun `a question delivered after its time went by goes straight to the list`() {
         now = 70_000; center.receive(question("q", until = 5_000), Treatment.RING)
         assertNull(showing); assertTrue(played.isEmpty()); assertNull(store.find("q")!!.result)
@@ -621,6 +664,10 @@ class NotificationSyncCenterTest {
     private fun note(id: String, important: Boolean = false) =
         PanelNotification(id = id, title = id, message = "m", important = important, at = 0L)
 
+    private fun question(id: String) = note(id, important = true).copy(
+        tag = "t", buttons = listOf(NotificationButton("KEEP", "Keep on", "primary")),
+    )
+
     private fun syncCenter(on: Boolean = true, clock: Clock = Clock(), every: Long = 0L) = NotificationCenter(
         store, { _, s, sc, _ -> showing = s; screen = sc }, { played += it.id },
         repeatPlan = { if (every > 0) RepeatPlan(every, 0) else null },
@@ -704,6 +751,15 @@ class NotificationSyncCenterTest {
         assertNull(showing)
         played.clear(); clock.advance(120_000)
         assertTrue(played.isEmpty())
+    }
+
+    @Test
+    fun `read elsewhere leaves an unanswered question on the screen`() {
+        val center = syncCenter()
+        center.receive(question("q"), Treatment.RING)
+        center.applyShared("read", listOf("q"))
+        assertEquals("q", (showing as Showing.Sheet).item.id)
+        assertTrue(store.find("q")!!.read)
     }
 
     @Test
