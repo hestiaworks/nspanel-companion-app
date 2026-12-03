@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import dev.hacompanion.panel.MicUsageTracker
@@ -284,19 +285,24 @@ private fun PanelStatusStrip(ui: DashboardUiState, entities: Map<String, EntityS
             delay(1_000)
         }
     }
-    // Read on the strip's own tick, so orange turns red and the next window
-    // takes over without the rest of the dashboard recomposing.
-    val outage = if (ui.outagePillOn) {
-        outagePill(
-            entities[ui.backupPower["state"]], entities[ui.backupPower["queue"]],
-            ui.serverTimeMs + (elapsed - ui.syncedAtElapsedMs).coerceAtLeast(0), ui.timezone,
-        )
-    } else null
+    // The strip ticks every second, but what it says changes by the minute:
+    // the clock, and the pill, which is worked out again only when the minute
+    // turns — so orange turns red and the next window takes over — or when
+    // one of Backup power's two entities changes, not on every other update.
+    val minute = Math.floorDiv(ui.serverTimeMs + (elapsed - ui.syncedAtElapsedMs).coerceAtLeast(0), MINUTE_MS)
+    val grid = rememberEntity(entities, ui.backupPower["state"])
+    val queue = rememberEntity(entities, ui.backupPower["queue"])
+    val pillOn = ui.outagePillOn
+    val outage = remember(pillOn, grid, queue, minute, ui.timezone) {
+        if (pillOn) outagePill(grid, queue, minute * MINUTE_MS, ui.timezone) else null
+    }
+    val showClock = ui.showClock
+    val time = remember(showClock, minute, ui.timezone) {
+        if (showClock) panelTime(ui.serverTimeMs, ui.syncedAtElapsedMs, elapsed, ui.timezone) else ""
+    }
     StatusStrip(
         outage = outage,
-        time = if (ui.showClock) {
-            panelTime(ui.serverTimeMs, ui.syncedAtElapsedMs, elapsed, ui.timezone)
-        } else "",
+        time = time,
         micActive = if (ui.showMic) micActive else null,
         pages = ui.layout.pages.size,
         current = ui.pageIndex,
@@ -466,12 +472,31 @@ private fun PowerBody(page: DashboardPage, ui: DashboardUiState, entities: Map<S
         }
     }
     val nowMs = ui.serverTimeMs + (elapsed - ui.syncedAtElapsedMs).coerceAtLeast(0)
-    val model = powerModel(ui.backupPower, entities, nowMs, ui.timezone)
+    // Only Backup power's own two entities: another entity's update leaves the page as it was.
+    val grid = rememberEntity(entities, ui.backupPower["state"])
+    val queue = rememberEntity(entities, ui.backupPower["queue"])
+    val roles = ui.backupPower
+    val model = remember(roles, grid, queue, nowMs, ui.timezone) {
+        powerModel(roles, listOfNotNull(grid, queue).associateBy { it.entityId }, nowMs, ui.timezone)
+    }
     if (model == null) {
         EmptyPage(page.title, "Backup power isn't installed")
         return
     }
     PowerPage(page.title, model)
+}
+
+private const val MINUTE_MS = 60_000L
+
+/**
+ * One entity out of the whole map, read so that only its own changes
+ * recompose the reader: any update to the map re-reads it, but an unchanged
+ * entity is the same value and nothing downstream hears of it.
+ */
+@Composable
+private fun rememberEntity(entities: Map<String, EntityState>, entityId: String?): EntityState? {
+    val entity by remember(entities, entityId) { derivedStateOf { entityId?.let { entities[it] } } }
+    return entity
 }
 
 private fun trimReading(value: Double): String =
