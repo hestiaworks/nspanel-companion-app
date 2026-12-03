@@ -57,6 +57,7 @@ import dev.hacompanion.panel.ui.model.controlCard
 import dev.hacompanion.panel.ui.pages.HistoryPage
 import dev.hacompanion.panel.ui.pages.PowerPage
 import dev.hacompanion.panel.ui.model.powerModel
+import dev.hacompanion.panel.ui.model.projectedNowMs
 import dev.hacompanion.panel.ui.pages.IntercomPage
 import dev.hacompanion.panel.ui.pages.LightPage
 import dev.hacompanion.panel.ui.model.resolveEntity
@@ -195,7 +196,9 @@ fun DashboardRoot(
         val zone = ui.timezone
         val now = ui.serverTimeMs + (SystemClock.elapsedRealtime() - ui.syncedAtElapsedMs)
         // The strip's clock, read afresh: what a question's countdown ticks on.
-        val clock = { ui.serverTimeMs + (SystemClock.elapsedRealtime() - ui.syncedAtElapsedMs) }
+        val clock = {
+            projectedNowMs(ui.serverTimeMs, ui.syncedAtElapsedMs, SystemClock.elapsedRealtime(), System.currentTimeMillis())
+        }
         Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(LocalPanelColors.current.canvas)) {
             // The strip is on every page, which is what makes it the place

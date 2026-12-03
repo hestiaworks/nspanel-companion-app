@@ -25,3 +25,11 @@ fun panelTime(
     val format = SimpleDateFormat("HH:mm", Locale.getDefault()).apply { timeZone = zone }
     return format.format(Date(serverTimeMs + since))
 }
+
+/**
+ * Home Assistant's clock, projected on the panel, as a question's countdown
+ * reads it. Before the first synchronisation there is nothing to project
+ * from, so it is the device's own [wallMs], as the activity's clock is.
+ */
+fun projectedNowMs(serverTimeMs: Long, syncedAtElapsedMs: Long, nowElapsedMs: Long, wallMs: Long): Long =
+    if (syncedAtElapsedMs == 0L) wallMs else serverTimeMs + (nowElapsedMs - syncedAtElapsedMs)

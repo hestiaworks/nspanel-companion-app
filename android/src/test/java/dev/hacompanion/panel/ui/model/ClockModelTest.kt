@@ -50,4 +50,22 @@ class ClockModelTest {
             panelTime(serverTime, syncedAtElapsedMs = 90_000, nowElapsedMs = 5_000, zone = utc),
         )
     }
+
+    @Test
+    fun beforeTheFirstSyncTheProjectedClockIsTheDevicesOwn() {
+        // Nothing synced yet: serverTimeMs is only a placeholder, and adding
+        // the whole uptime to it would run every countdown out at once.
+        assertEquals(
+            1787931720000L,
+            projectedNowMs(serverTimeMs = 1787931000000L, syncedAtElapsedMs = 0, nowElapsedMs = 3_600_000, wallMs = 1787931720000L),
+        )
+    }
+
+    @Test
+    fun afterASyncTheProjectedClockIsTheServersAdvancedByElapsedTime() {
+        assertEquals(
+            1787931720000L + 90_000,
+            projectedNowMs(serverTimeMs = 1787931720000L, syncedAtElapsedMs = 5_000, nowElapsedMs = 95_000, wallMs = 0L),
+        )
+    }
 }
