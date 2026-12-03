@@ -363,13 +363,6 @@ class PanelDashboardView(
     fun rememberedHistoryRange(entityId: String, fallback: String): String =
         historyRanges.load(entityId, fallback)
 
-    /**
-     * A span has arrived. It does not decide which span is selected.
-     *
-     * Home Assistant sends the layout's configured span on connect, so
-     * letting an arriving series set the selection overwrote whatever the
-     * panel remembered before the page had even been drawn.
-     */
     /** Entity ids by role; the entities themselves arrive with the other states. */
     fun setBackupPower(roles: Map<String, String>) {
         ui.backupPower = roles
@@ -403,6 +396,13 @@ class PanelDashboardView(
         ui.callSeconds = seconds
     }
 
+    /**
+     * A span has arrived. It does not decide which span is selected.
+     *
+     * Home Assistant sends the layout's configured span on connect, so
+     * letting an arriving series set the selection overwrote whatever the
+     * panel remembered before the page had even been drawn.
+     */
     fun setHistory(series: dev.hacompanion.panel.ui.model.HistorySeries) {
         ui.history[series.entityId] = series
     }

@@ -1277,13 +1277,13 @@ class MainActivity : Activity() {
         val countdown = QuestionProtocol.countdown(data)
         val buttons = QuestionProtocol.buttons(data)
         val item = PanelNotification(
-            id = data.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
-            title = data.optString("title"),
+            id = data.text("id") ?: java.util.UUID.randomUUID().toString(),
+            title = data.text("title").orEmpty(),
             message = message,
             // A question is important whatever it says: it rings through quiet hours and waits.
             important = data.optString("importance") == "important" || buttons.isNotEmpty(),
             at = currentServerTimeMs(),
-            sound = data.optString("sound").takeIf(String::isNotBlank),
+            sound = data.text("sound"),
             durationSeconds = data.optInt("duration").takeIf { data.has("duration") && it > 0 },
             repeatEverySeconds = data.optInt("repeat_every").takeIf { data.has("repeat_every") },
             repeatTimes = data.optInt("repeat_times").takeIf { data.has("repeat_times") },
