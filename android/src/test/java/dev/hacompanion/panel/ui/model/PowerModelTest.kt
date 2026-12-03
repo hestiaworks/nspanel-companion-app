@@ -43,6 +43,7 @@ class PowerModelTest {
         level: Number? = 78,
         charging: Boolean? = false,
         runtime: Number? = null,
+        powerOut: Number? = null,
         problems: Int = 0,
         acOn: Boolean? = false,
         actual: List<Pair<String, String?>> = emptyList(),
@@ -57,6 +58,7 @@ class PowerModelTest {
             .put("battery_level", level ?: JSONObject.NULL)
             .put("charging", charging ?: JSONObject.NULL)
             .put("runtime_min", runtime ?: JSONObject.NULL)
+            .put("power_out_w", powerOut ?: JSONObject.NULL)
             .put("problems", problems)
             .put("ac_on", acOn ?: JSONObject.NULL)
             .put("actual_today", windows(actual)))
@@ -125,14 +127,20 @@ class PowerModelTest {
         assertEquals(OutageBand("OUTAGE\nNOW", "16:00–19:30", "grid still on", OutageTone.Red), m.band)
     }
 
-    @Test fun `a planned cut in progress says when it is due back, as the pill does`() {
+    @Test fun `a planned cut in progress reads as the canvas draws it, not as the pill words it`() {
         val m = powerModel(roles, states(grid = "lost", offSince = "16:03", planned = "16:00" to "19:30"), ms(day, "17:10"), KYIV)!!
-        assertEquals(OutageBand("POWER\nOFF", "Back ~19:30", "off since 16:03\n1 h 07 min so far", OutageTone.Red), m.band)
+        assertEquals(OutagePill("Off · back ~19:30", true), m.outage)
+        assertEquals(OutageBand("OFF\nSINCE", "16:03", "planned until 19:30\n1 h 07 min so far", OutageTone.Red), m.band)
     }
 
-    @Test fun `past the planned end the band says since when`() {
+    @Test fun `past the planned end the band says since when and for how long`() {
         val m = powerModel(roles, states(grid = "lost", offSince = "16:03", planned = "16:00" to "19:30"), ms(day, "19:45"), KYIV)!!
-        assertEquals(OutageBand("OFF\nSINCE", "16:03", "planned until 19:30\n3 h 42 min so far", OutageTone.Red), m.band)
+        assertEquals(OutageBand("OFF\nSINCE", "16:03", "3 h 42 min so far", OutageTone.Red), m.band)
+    }
+
+    @Test fun `an unplanned cut says since when and for how long`() {
+        val m = powerModel(roles, states(grid = "lost", offSince = "16:03"), ms(day, "16:10"), KYIV)!!
+        assertEquals(OutageBand("OFF\nSINCE", "16:03", "7 min so far", OutageTone.Red), m.band)
     }
 
     @Test fun `an unplanned cut with no start still reads as off`() {
@@ -161,6 +169,26 @@ class PowerModelTest {
         assertEquals("Idle", batteryNote(powerModel(roles, states(charging = false), NOON, KYIV)!!))
         assertEquals("Discharging\nabout 5 h 20 min left", batteryNote(powerModel(roles, states(grid = "lost", charging = false, runtime = 320), NOON, KYIV)!!))
         assertEquals("", batteryNote(powerModel(roles, states(charging = null), NOON, KYIV)!!))
+    }
+
+    @Test fun `the watts going out lead the battery line when reported`() {
+        val m = powerModel(roles, states(grid = "lost", charging = false, runtime = 320, powerOut = 310.4), NOON, KYIV)!!
+        assertEquals(310, m.powerOutW)
+        assertEquals("310 W out\nabout 5 h 20 min left", batteryNote(m))
+        assertNull(powerModel(roles, states(), NOON, KYIV)!!.powerOutW)
+    }
+
+    @Test fun `a negative time left is unknown and a level out of range is clamped`() {
+        assertNull(powerModel(roles, states(grid = "lost", runtime = -5), NOON, KYIV)!!.runtimeMin)
+        assertEquals("Discharging", batteryNote(powerModel(roles, states(grid = "lost", runtime = -5), NOON, KYIV)!!))
+        assertEquals(100, powerModel(roles, states(level = 104), NOON, KYIV)!!.level)
+        assertEquals(0, powerModel(roles, states(level = -3), NOON, KYIV)!!.level)
+    }
+
+    @Test fun `the band and the pill pick the same window`() {
+        val m = powerModel(roles, states(today = listOf("20:00" to "23:00", "16:00" to "19:30"), queues = listOf("2.1")), ms(day, "19:31"), KYIV)!!
+        assertEquals("20:00–23:00", m.outage!!.text)
+        assertEquals("20:00–23:00", m.band.value)
     }
 
     @Test fun `durations read the way the canvas writes them`() {

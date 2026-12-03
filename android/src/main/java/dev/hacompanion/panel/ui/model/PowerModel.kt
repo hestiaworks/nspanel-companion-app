@@ -1,9 +1,7 @@
 package dev.hacompanion.panel.ui.model
 
 import dev.hacompanion.panel.EntityState
-import org.json.JSONArray
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -39,6 +37,8 @@ data class PowerModel(
     val level: Int?,
     val charging: Boolean?,
     val runtimeMin: Int?,
+    /** What the battery is putting out, when Backup power reports it. */
+    val powerOutW: Int?,
     val outage: OutagePill?,
     val today: DayBar,
     val tomorrow: DayBar,
@@ -60,17 +60,13 @@ fun powerModel(roles: Map<String, String>, entities: Map<String, EntityState>, n
     val queue = entities[roles["queue"]]
     val attributes = state?.attributes
 
-    val todayStart = Calendar.getInstance(zone).apply {
-        timeInMillis = nowMs
-        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-    }
-    val dayStart = todayStart.timeInMillis
-    val midnight = (todayStart.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis
-    val dayAfter = (todayStart.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 2) }.timeInMillis
+    val dayStart = localMidnight(nowMs, zone, days = 0)
+    val midnight = localMidnight(nowMs, zone)
+    val dayAfter = localMidnight(nowMs, zone, days = 2)
 
-    val planned = windows(queue?.attributes?.optJSONArray("today")) + windows(queue?.attributes?.optJSONArray("tomorrow"))
+    val planned = outageWindows(queue?.attributes?.optJSONArray("today")) + outageWindows(queue?.attributes?.optJSONArray("tomorrow"))
     // A cut still running has no end yet: it is drawn up to now.
-    val actual = windows(attributes?.optJSONArray("actual_today"), openEnd = nowMs)
+    val actual = outageWindows(attributes?.optJSONArray("actual_today"), openEnd = nowMs)
 
     val grid = attributes?.optString("grid")?.takeIf { it in setOf("present", "lost", "unknown") } ?: "unknown"
     val onBattery = grid == "lost"
@@ -86,24 +82,32 @@ fun powerModel(roles: Map<String, String>, entities: Map<String, EntityState>, n
         onBattery = onBattery,
         grid = grid,
         acOn = acOn,
-        level = state?.numberAttribute("battery_level")?.roundToInt(),
+        // Out of range is a reading to tidy, not a reason to show nothing.
+        level = state?.numberAttribute("battery_level")?.roundToInt()?.coerceIn(0, 100),
         charging = attributes?.opt("charging") as? Boolean,
-        runtimeMin = state?.numberAttribute("runtime_min")?.roundToInt(),
+        // A negative time left is not a time left.
+        runtimeMin = state?.numberAttribute("runtime_min")?.roundToInt()?.takeIf { it >= 0 },
+        powerOutW = state?.numberAttribute("power_out_w")?.roundToInt(),
         outage = pill,
-        today = DayBar(clip(planned.map { it.span }, dayStart, midnight), clip(actual.map { it.span }, dayStart, midnight)),
-        tomorrow = DayBar(clip(planned.map { it.span }, midnight, dayAfter), emptyList()),
+        today = DayBar(clip(planned, dayStart, midnight), clip(actual, dayStart, midnight)),
+        tomorrow = DayBar(clip(planned, midnight, dayAfter), emptyList()),
         now = ((nowMs - dayStart).toFloat() / (midnight - dayStart)).coerceIn(0f, 1f),
         gridNote = if (onBattery && offSince != null) "since ${at(offSince)}" else "",
         band = band(pill, attributes, offSince, acOn, planned, nowMs, midnight, dayAfter, ::at),
     )
 }
 
-/** The battery's line beside the figure: what it is doing, and while on battery, how long it lasts. */
+/**
+ * The battery's line beside the figure: what it is doing — the watts going
+ * out when reported, as the canvas draws it — and while on battery, how long
+ * it lasts.
+ */
 fun batteryNote(model: PowerModel): String {
-    val doing = when (model.charging) {
-        true -> "Charging"
-        false -> if (model.onBattery) "Discharging" else "Idle"
-        null -> null
+    val doing = when {
+        model.charging == true -> "Charging"
+        model.powerOutW != null -> "${model.powerOutW} W out"
+        model.charging == false -> if (model.onBattery) "Discharging" else "Idle"
+        else -> null
     }
     val left = model.runtimeMin?.takeIf { model.onBattery && model.charging != true }?.let { "about ${duration(it)} left" }
     return listOfNotNull(doing, left).joinToString("\n")
@@ -113,23 +117,8 @@ fun batteryNote(model: PowerModel): String {
 fun duration(minutes: Int): String =
     if (minutes < 60) "$minutes min" else "${minutes / 60} h ${"%02d".format(minutes % 60)} min"
 
-private class Window(val start: Long, val end: Long, val queues: List<String>) {
-    val span get() = start to end
-}
-
-private fun windows(array: JSONArray?, openEnd: Long? = null): List<Window> {
-    array ?: return emptyList()
-    return (0 until array.length()).mapNotNull { index ->
-        val window = array.optJSONObject(index) ?: return@mapNotNull null
-        val start = instant(window, "start") ?: return@mapNotNull null
-        val end = instant(window, "end") ?: openEnd ?: return@mapNotNull null
-        val queues = window.optJSONArray("queues")?.let { list -> (0 until list.length()).map { list.optString(it) } }.orEmpty()
-        if (end > start) Window(start, end, queues.filter(String::isNotBlank)) else null
-    }
-}
-
 /** The parts of each span inside [from, to), as fractions of that day. */
-private fun clip(spans: List<Pair<Long, Long>>, from: Long, to: Long): List<ClosedFloatingPointRange<Float>> {
+private fun clip(spans: List<OutageWindow>, from: Long, to: Long): List<ClosedFloatingPointRange<Float>> {
     val length = (to - from).toFloat()
     return spans.mapNotNull { (start, end) ->
         val s = maxOf(start, from)
@@ -147,7 +136,7 @@ private fun band(
     attributes: org.json.JSONObject?,
     offSince: Long?,
     acOn: Boolean?,
-    planned: List<Window>,
+    planned: List<OutageWindow>,
     nowMs: Long,
     midnight: Long,
     dayAfter: Long,
@@ -158,8 +147,8 @@ private fun band(
     fun lines(vararg parts: String?) = parts.filterNot { it.isNullOrEmpty() }.joinToString("\n")
 
     if (pill == null) {
-        val first = planned.map { it.start }.filter { it in midnight until dayAfter }.minOrNull()
-        return OutageBand("NEXT\nOUTAGE", if (first != null) "Tomorrow ${at(first)}" else "None planned", "", OutageTone.Plain)
+        val first = nearestWindow(planned.filter { it.start >= midnight }, nowMs, before = dayAfter)
+        return OutageBand("NEXT\nOUTAGE", if (first != null) "Tomorrow ${at(first.start)}" else "None planned", "", OutageTone.Plain)
     }
     val tone = if (pill.urgent) OutageTone.Red else OutageTone.Orange
 
@@ -167,16 +156,15 @@ private fun band(
         val plannedEnd = attributes.optJSONObject("planned_window")?.let { instant(it, "end") }
         // Whole minutes between the two clock readings, as the canvas counts 16:03 to 17:10.
         val soFar = offSince?.let { "${duration(((minuteNow - (it - Math.floorMod(it, MINUTE_MS))) / MINUTE_MS).toInt().coerceAtLeast(0))} so far" }
-        if (plannedEnd != null && nowMs < plannedEnd) {
-            return OutageBand("POWER\nOFF", "Back ~${at(plannedEnd)}", lines(offSince?.let { "off since ${at(it)}" }, soFar), tone)
-        }
-        val until = plannedEnd?.let { "planned until ${at(it)}" }
+        // As the canvas draws it. "Off · back ~" is the strip pill's wording
+        // only; the band has room to say since when and until when.
+        val until = plannedEnd?.takeIf { nowMs < it }?.let { "planned until ${at(it)}" }
         return if (offSince != null) OutageBand("OFF\nSINCE", at(offSince), lines(until, soFar), tone)
         else OutageBand("POWER\nOFF", "Off", lines(until), tone)
     }
 
-    // The same window the pill chose: the first today that has not ended.
-    val next = planned.filter { it.end > nowMs && it.start < midnight }.minByOrNull { it.start }
+    // The window the pill chose, by the same rule and the same today scope.
+    val next = nearestWindow(planned, nowMs, before = midnight)
         ?: return OutageBand("NEXT\nOUTAGE", pill.text, "", tone)
     val queueLine = next.queues.takeIf { it.isNotEmpty() }?.let { "queue ${it.joinToString(", ")}" }
     return when {

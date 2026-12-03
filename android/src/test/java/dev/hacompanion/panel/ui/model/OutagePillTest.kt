@@ -58,4 +58,11 @@ class OutagePillTest {
     @Test fun `nothing left today and tomorrow is not shown`() = assertNull(pill(at = "20:00", today = listOf("16:00" to "19:30"), tomorrow = listOf("08:00" to "12:00")))
     @Test fun `after a window ends the next one shows`() = assertEquals("20:00–23:00", pill(at = "19:31", today = listOf("16:00" to "19:30", "20:00" to "23:00"))!!.text)
     @Test fun `no state and no queue is nothing`() = assertNull(outagePill(null, null, ms(day, "12:00"), zone))
+
+    @Test fun `the nearest window is the earliest not yet ended that starts before the cut-off`() {
+        val windows = listOf(OutageWindow(30, 40), OutageWindow(10, 20), OutageWindow(50, 60))
+        assertEquals(OutageWindow(30, 40), nearestWindow(windows, nowMs = 20, before = 100))
+        assertEquals(OutageWindow(10, 20), nearestWindow(windows, nowMs = 15, before = 100))
+        assertNull(nearestWindow(windows, nowMs = 45, before = 50))
+    }
 }

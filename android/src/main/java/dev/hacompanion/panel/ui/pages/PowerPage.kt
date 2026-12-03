@@ -278,11 +278,15 @@ private fun DayRow(label: String, bar: DayBar, now: Float?) {
                 val left = span.start * this.size.width
                 val right = span.endInclusive * this.size.width
                 clipRect(left = left, right = right) {
-                    var x = left - this.size.height
-                    while (x < right) {
+                    // Each stripe runs a stroke width past the bar at both
+                    // ends, so its square caps fall outside and the clip
+                    // leaves clean diagonals to every edge.
+                    val h = this.size.height
+                    var x = left - h - stripe
+                    while (x < right + stripe) {
                         drawLine(
                             colors.outageOrange,
-                            Offset(x, this.size.height), Offset(x + this.size.height, 0f),
+                            Offset(x - stripe, h + stripe), Offset(x + h + stripe, -stripe),
                             strokeWidth = stripe,
                         )
                         x += step
