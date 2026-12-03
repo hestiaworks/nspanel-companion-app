@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -140,11 +141,12 @@ private fun Rows(items: List<PanelNotification>, time: (Long) -> String, actions
 @Composable
 private fun ListRow(item: PanelNotification, at: String, onTap: () -> Unit) {
     val colors = LocalPanelColors.current
+    val tap by rememberUpdatedState(onTap)
     Column(Modifier.fillMaxWidth().height(RowHeight)) {
         Row(
             Modifier.fillMaxWidth().weight(1f)
                 .then(if (item.read) Modifier else Modifier.background(colors.card))
-                .pointerInput(item.id) { detectTapGestures { onTap() } },
+                .pointerInput(item.id) { detectTapGestures { tap() } },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.width(50.dp), contentAlignment = Alignment.Center) {
@@ -266,10 +268,11 @@ private fun Header(
 @Composable
 private fun HeaderCell(glyph: String, size: Int, leftRule: Boolean, onTap: () -> Unit) {
     val colors = LocalPanelColors.current
+    val tap by rememberUpdatedState(onTap)
     Row(Modifier.fillMaxHeight()) {
         if (leftRule) Box(Modifier.width(1.dp).fillMaxHeight().background(colors.line))
         Box(
-            Modifier.width(75.dp).fillMaxHeight().pointerInput(onTap) { detectTapGestures { onTap() } },
+            Modifier.width(75.dp).fillMaxHeight().pointerInput(glyph) { detectTapGestures { tap() } },
             contentAlignment = Alignment.Center,
         ) { PanelText(glyph, size.sp, muted = true) }
         if (!leftRule) Box(Modifier.width(1.dp).fillMaxHeight().background(colors.line))
@@ -296,9 +299,12 @@ private fun Footer(
 @Composable
 private fun FooterButton(label: String, ink: Color, modifier: Modifier, onTap: (() -> Unit)?) {
     val colors = LocalPanelColors.current
+    // An open question's countdown recomposes its screen every second, each
+    // time with new lambdas: the gesture is keyed on whether there is one.
+    val tap by rememberUpdatedState(onTap)
     Box(
         modifier.fillMaxHeight().background(colors.card)
-            .then(if (onTap == null) Modifier else Modifier.pointerInput(label, onTap) { detectTapGestures { onTap() } }),
+            .then(if (onTap == null) Modifier else Modifier.pointerInput(label) { detectTapGestures { tap?.invoke() } }),
         contentAlignment = Alignment.Center,
     ) { PanelText(label, 16.sp, bold = true, color = ink, letterSpacing = 0.08.em) }
 }

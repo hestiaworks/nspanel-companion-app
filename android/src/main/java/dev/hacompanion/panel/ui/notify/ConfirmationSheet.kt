@@ -239,6 +239,10 @@ internal fun QuestionButtons(
     onAnswer: (action: String) -> Unit,
 ) {
     val colors = LocalPanelColors.current
+    // The countdown recomposes the sheet every second with a new [onAnswer];
+    // keying the tap on it would restart the gesture and drop a press that
+    // spans the tick.
+    val answer by rememberUpdatedState(onAnswer)
     if (phase is QuestionPhase.Closing) {
         Box(
             Modifier.fillMaxWidth().height(ConfirmationSize.buttons).background(colors.card).padding(horizontal = 24.dp),
@@ -267,7 +271,7 @@ internal fun QuestionButtons(
             Box(
                 Modifier.weight(1f).fillMaxHeight().background(fill)
                     .then(
-                        if (live) Modifier.pointerInput(button.action, onAnswer) { detectTapGestures { onAnswer(button.action) } }
+                        if (live) Modifier.pointerInput(button.action) { detectTapGestures { answer(button.action) } }
                         else Modifier,
                     ),
                 contentAlignment = Alignment.Center,
