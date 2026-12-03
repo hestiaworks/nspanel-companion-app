@@ -3,7 +3,7 @@ package dev.hacompanion.panel
 import org.json.JSONObject
 
 /** The three things that can make this panel make a sound. */
-enum class Kind { DOORBELL, INTERCOM, NOTIFICATION }
+enum class Kind { DOORBELL, INTERCOM, NOTIFICATION, QUESTION }
 
 /** What happens to one alert: as usual, shown without a sound, or not shown. */
 enum class Treatment { RING, SILENT, SUPPRESS }
@@ -48,6 +48,15 @@ data class NotificationSettings(
     val idleCloseSeconds: Int = 60,
     /** Whether read, unread and deleted are shared with the other panels. */
     val sync: Boolean = true,
+    /**
+     * A notification with buttons. Until the layout has a block of its own,
+     * the important settings, ringing in quiet hours: as before there was one.
+     */
+    val questionSound: String = importantSound,
+    val questionVolume: Int = importantVolume,
+    val questionRepeatEverySeconds: Int = repeatEverySeconds,
+    val questionRepeatTimes: Int = repeatTimes,
+    val questionDnd: String = "ring",
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("doorbell", JSONObject().put("dnd", doorbellDnd))
@@ -59,6 +68,8 @@ data class NotificationSettings(
             .put("repeat_every", repeatEverySeconds).put("repeat_times", repeatTimes))
         .put("dnd", JSONObject().put("enabled", dnd.enabled)
             .put("from", clock(dnd.fromMinute)).put("to", clock(dnd.toMinute)))
+        .put("question", JSONObject().put("sound", questionSound).put("volume", questionVolume)
+            .put("repeat_every", questionRepeatEverySeconds).put("repeat_times", questionRepeatTimes).put("dnd", questionDnd))
         .put("idle_close", idleClose).put("idle_close_seconds", idleCloseSeconds).put("sync", sync)
 
     companion object {
@@ -76,7 +87,7 @@ data class NotificationSettings(
             val to = DisplayPolicy.minuteOfDay(window?.optString("to").orEmpty())
             val normal = json.optJSONObject("normal")
             val important = json.optJSONObject("important")
-            return NotificationSettings(
+            val read = NotificationSettings(
                 // A time this build cannot read switches quiet hours off:
                 // guessing a window could silence a doorbell nobody meant to.
                 dnd = if (from == null || to == null) DEFAULT.dnd
@@ -98,6 +109,15 @@ data class NotificationSettings(
                 idleClose = json.optBoolean("idle_close", true),
                 idleCloseSeconds = json.optInt("idle_close_seconds", 60).coerceIn(15, 300),
                 sync = json.optBoolean("sync", true),
+            )
+            // Without its own block a question keeps the important settings it was built with.
+            val question = json.optJSONObject("question") ?: return read
+            return read.copy(
+                questionSound = question.optString("sound", read.importantSound),
+                questionVolume = question.optInt("volume", read.importantVolume).coerceIn(0, 100),
+                questionRepeatEverySeconds = question.optInt("repeat_every", read.repeatEverySeconds).coerceAtLeast(0),
+                questionRepeatTimes = question.optInt("repeat_times", read.repeatTimes).coerceAtLeast(0),
+                questionDnd = question.optString("dnd", "ring"),
             )
         }
 
@@ -129,12 +149,28 @@ object NotificationPolicy {
      * unread. Each by its own settings, unless the sender gave its own.
      */
     fun repeatPlan(item: PanelNotification, settings: NotificationSettings): RepeatPlan? {
-        val every = item.repeatEverySeconds
-            ?: if (item.important) settings.repeatEverySeconds else settings.normalRepeatEverySeconds
+        val every = item.repeatEverySeconds ?: when {
+            item.isQuestion -> settings.questionRepeatEverySeconds
+            item.important -> settings.repeatEverySeconds
+            else -> settings.normalRepeatEverySeconds
+        }
         if (every <= 0) return null
-        val times = item.repeatTimes
-            ?: if (item.important) settings.repeatTimes else settings.normalRepeatTimes
+        val times = item.repeatTimes ?: when {
+            item.isQuestion -> settings.questionRepeatTimes
+            item.important -> settings.repeatTimes
+            else -> settings.normalRepeatTimes
+        }
         return RepeatPlan(everyMs = every * 1000L, times = times.coerceAtLeast(0))
+    }
+
+    /** Which of the panel's kinds a notification is: one with buttons is a question, whatever its importance. */
+    fun kindOf(item: PanelNotification): Kind = if (item.isQuestion) Kind.QUESTION else Kind.NOTIFICATION
+
+    /** The sound and volume a notification plays: the sender's sound if it named one, at its kind's volume. */
+    fun sound(item: PanelNotification, settings: NotificationSettings): Pair<String, Int> = when {
+        item.isQuestion -> (item.sound ?: settings.questionSound) to settings.questionVolume
+        item.important -> (item.sound ?: settings.importantSound) to settings.importantVolume
+        else -> (item.sound ?: settings.normalSound) to settings.normalVolume
     }
 
     fun treatment(kind: Kind, important: Boolean, settings: NotificationSettings, minuteOfDay: Int): Treatment {
@@ -146,6 +182,7 @@ object NotificationPolicy {
             Kind.DOORBELL -> settings.doorbellDnd
             Kind.INTERCOM -> settings.intercomDnd
             Kind.NOTIFICATION -> settings.normalDnd
+            Kind.QUESTION -> settings.questionDnd
         }
         return when (behaviour) {
             "silent" -> Treatment.SILENT

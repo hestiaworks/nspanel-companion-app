@@ -434,7 +434,8 @@ class NotificationCenter(
         cancelRepeat = schedule(plan.everyMs) {
             cancelRepeat = null
             if (repeating != item.id || timeUp(item)) return@schedule
-            play(item)
+            // Quiet hours are judged at each repeat: a question shown silently at night stays silent.
+            if (treat(item) == Treatment.RING) play(item)
             repeatsDone += 1
             if (plan.times == 0 || repeatsDone < plan.times) repeatLater(item, plan)
         }

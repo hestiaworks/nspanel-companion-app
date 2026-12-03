@@ -1252,7 +1252,7 @@ class MainActivity : Activity() {
                 watchdogHandler.postDelayed(task, delayMs)
                 ({ watchdogHandler.removeCallbacks(task) })
             },
-            treat = { item -> alertTreatment(Kind.NOTIFICATION, item.important) },
+            treat = { item -> alertTreatment(NotificationPolicy.kindOf(item), item.important) },
             idleCloseMs = { NotificationPolicy.idleCloseMs(layoutStore.loadOrNull()?.notifications ?: NotificationSettings.DEFAULT) },
             sharing = { (layoutStore.loadOrNull()?.notifications ?: NotificationSettings.DEFAULT).sync },
             share = notificationOutbox::share,
@@ -1280,7 +1280,7 @@ class MainActivity : Activity() {
             id = data.text("id") ?: java.util.UUID.randomUUID().toString(),
             title = data.text("title").orEmpty(),
             message = message,
-            // A question is important whatever it says: it rings through quiet hours and waits.
+            // A question is important whatever it says: it waits on screen. Quiet hours are its own setting.
             important = data.optString("importance") == "important" || buttons.isNotEmpty(),
             at = currentServerTimeMs(),
             sound = data.text("sound"),
@@ -1292,7 +1292,7 @@ class MainActivity : Activity() {
             countdownUntilMs = countdown?.first,
             countdownLabel = countdown?.second,
         )
-        val treatment = alertTreatment(Kind.NOTIFICATION, item.important)
+        val treatment = alertTreatment(NotificationPolicy.kindOf(item), item.important)
         if (treatment != Treatment.SUPPRESS) lightTheScreen("nspanel:notification")
         notifications.receive(item, treatment)
     }
@@ -1301,8 +1301,7 @@ class MainActivity : Activity() {
     private fun playNotificationSound(item: PanelNotification) {
         if (callActive) return
         val settings = layoutStore.loadOrNull()?.notifications ?: NotificationSettings.DEFAULT
-        val name = item.sound ?: if (item.important) settings.importantSound else settings.normalSound
-        val volume = if (item.important) settings.importantVolume else settings.normalVolume
+        val (name, volume) = NotificationPolicy.sound(item, settings)
         notificationSound(name)?.let { notificationSound.play(it, volume) }
     }
 

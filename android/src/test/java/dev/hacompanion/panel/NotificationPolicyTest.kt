@@ -274,3 +274,49 @@ class NotificationTimingTest {
         assertEquals(written, NotificationSettings.parse(written.toJson()))
     }
 }
+
+/** A notification with buttons: its own sound, repeats and quiet-hours behaviour. */
+class QuestionKindTest {
+
+    private val night = 2 * 60
+    private fun question(sound: String? = null) = PanelNotification(
+        id = "q", title = "t", message = "m", important = true, at = 0L, sound = sound,
+        buttons = listOf(NotificationButton("KEEP", "Keep on", "normal")),
+    )
+    private fun parse(json: String) = NotificationSettings.parse(org.json.JSONObject(json))
+
+    @Test
+    fun `without its own block a question rings as important did, in quiet hours too`() {
+        val settings = parse("""{"important": {"sound": "notify_double", "volume": 30, "repeat_every": 60, "repeat_times": 5},
+            "dnd": {"enabled": true, "from": "23:00", "to": "07:00"}}""")
+        assertEquals("notify_double" to 30, NotificationPolicy.sound(question(), settings))
+        assertEquals(RepeatPlan(60_000, 5), NotificationPolicy.repeatPlan(question(), settings))
+        assertEquals(Treatment.RING, NotificationPolicy.treatment(Kind.QUESTION, true, settings, night))
+    }
+
+    @Test
+    fun `its own block decides, and silent holds at night`() {
+        val settings = parse("""{"important": {"sound": "notify_alert", "volume": 80},
+            "question": {"sound": "notify_soft", "volume": 20, "repeat_every": 0, "dnd": "silent"},
+            "dnd": {"enabled": true, "from": "23:00", "to": "07:00"}}""")
+        assertEquals(Kind.QUESTION, NotificationPolicy.kindOf(question()))
+        assertEquals("notify_soft" to 20, NotificationPolicy.sound(question(), settings))
+        assertEquals(null, NotificationPolicy.repeatPlan(question(), settings))
+        assertEquals(Treatment.SILENT, NotificationPolicy.treatment(Kind.QUESTION, true, settings, night))
+        assertEquals(Treatment.RING, NotificationPolicy.treatment(Kind.QUESTION, true, settings, 15 * 60))
+        // A plain important notification still rings through the night.
+        assertEquals(Treatment.RING, NotificationPolicy.treatment(Kind.NOTIFICATION, true, settings, night))
+    }
+
+    @Test
+    fun `a sound the sender named still wins, at the question's volume`() {
+        val settings = parse("""{"question": {"sound": "notify_soft", "volume": 20}}""")
+        assertEquals("notify_ping" to 20, NotificationPolicy.sound(question(sound = "notify_ping"), settings))
+    }
+
+    @Test
+    fun `it survives the layout store`() {
+        val settings = parse("""{"question": {"sound": "notify_soft", "volume": 20, "repeat_every": 30, "repeat_times": 0, "dnd": "suppress"}}""")
+        assertEquals(settings, NotificationSettings.parse(settings.toJson()))
+    }
+}

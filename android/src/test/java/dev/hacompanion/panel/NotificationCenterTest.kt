@@ -162,6 +162,20 @@ class NotificationCenterTest {
         assertNull(showing); assertNull(store.find("q")!!.result)
     }
 
+    @Test fun `a question shown silently at night does not ring again`() {
+        now = 0
+        NotificationCenter(
+            store, { _, s, sc, ph -> showing = s; screen = sc; phases = ph }, { played += it.id },
+            repeatPlan = { RepeatPlan(everyMs = 2_000, times = 0) },
+            schedule = clock::schedule, idleCloseMs = { null },
+            treat = { Treatment.SILENT },
+            now = { clock.now }, send = { _, _, _ -> true },
+        ).receive(question("q", until = 60_000), Treatment.SILENT)
+        repeat(5) { runScheduled(2_000) }
+        assertTrue(played.isEmpty())
+        assertEquals("q", (showing as Showing.Sheet).item.id)
+    }
+
     @Test fun `still on screen until the minute after time is up has passed`() {
         now = 0; center.receive(question("q", until = 5_000), Treatment.RING); runScheduled(64_999)
         assertEquals("q", (showing as Showing.Sheet).item.id)
