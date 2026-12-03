@@ -100,9 +100,9 @@ class NotificationCenter(
         if (item.isQuestion && treatment != Treatment.SUPPRESS) leaveWhenTimeIsUp(item)
         if (treatment == Treatment.RING) play(item)
         changed()
-        // Another important one arriving restarts the count for the sheet on
-        // screen: the room has just been told again that something waits.
-        if (item.important && treatment != Treatment.SUPPRESS) syncRepeats(restart = true)
+        // Another important one arriving with a sound restarts the count for the
+        // sheet on screen: the room has just been told again that something waits.
+        if (item.important && treatment == Treatment.RING) syncRepeats(restart = true)
         // One that arrived straight to the list stays there: it was not shown,
         // so there is nothing to show again.
         if (!item.important && treatment != Treatment.SUPPRESS) comeBackLater(item, done = 0)
@@ -265,7 +265,8 @@ class NotificationCenter(
      */
     fun restore() {
         store.items().asReversed()
-            .filter { it.isQuestion && it.result == null && waiting(it) }
+            // One that quiet hours keep in the list stays there: a restart is not a reason to show it.
+            .filter { it.isQuestion && it.result == null && waiting(it) && treat(it) != Treatment.SUPPRESS }
             .forEach { queue.arrive(it); leaveWhenTimeIsUp(it) }
         changed()
     }

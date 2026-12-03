@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import dev.hacompanion.panel.PanelNotification
+import dev.hacompanion.panel.isQuestion
 import dev.hacompanion.panel.QuestionPhase
 import dev.hacompanion.panel.ui.components.PanelText
 import dev.hacompanion.panel.ui.theme.LocalPanelColors
@@ -158,7 +159,7 @@ private fun ListRow(item: PanelNotification, at: String, onTap: () -> Unit) {
                         item.title.ifBlank { item.message }, 19.sp, Modifier.weight(1f, fill = false),
                         bold = !item.read, semibold = item.read, muted = item.read, maxLines = 1,
                     )
-                    if (item.important) Pill("IMPORTANT", 11, 0.12f, colors.cardSecondary, colors.ink, horizontal = 7, vertical = 4)
+                    if (item.important) Pill(if (item.isQuestion) "QUESTION" else "IMPORTANT", 11, 0.12f, colors.cardSecondary, colors.ink, horizontal = 7, vertical = 4)
                 }
                 // An answered question says how it ended, in place of what it asked.
                 val second = item.result ?: item.message.takeIf { item.title.isNotBlank() }
@@ -214,7 +215,7 @@ fun NotificationDetailScreen(
         Header(leading = { HeaderCell("‹", 34, leftRule = false, onTap = actions::backToList) }) {
             PanelText(item.title.ifBlank { "Notification" }, 24.sp, bold = true, maxLines = 1, lineHeight = 26.sp)
             PanelText(
-                "${if (item.important) "Important" else "Notification"} · $when_",
+                "${if (item.isQuestion) "Question" else if (item.important) "Important" else "Notification"} · $when_",
                 14.sp, Modifier.padding(top = 3.dp), muted = true, maxLines = 1,
             )
         }
