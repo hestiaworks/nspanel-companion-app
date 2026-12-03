@@ -8,16 +8,18 @@ enum class RoomLight { BRIGHT, DARK }
  * settle time. Someone leaning in to use the panel shades its sensor; a touch
  * starts the wait again, so a panel in use is never dimmed under them.
  */
-class RoomLightSettle(var current: RoomLight = RoomLight.BRIGHT) {
+class RoomLightSettle(var current: RoomLight? = null) {
     private var pending: RoomLight? = null
     private var since = 0L
 
     /** The level to show, given what the reading says now. */
     fun update(seen: RoomLight, nowMs: Long, settleMs: Long): RoomLight {
-        if (seen == current) { pending = null; return current }
+        // The first level known is shown at once: a restart in a dark room must not sit bright first.
+        val shown = current ?: seen.also { current = it }
+        if (seen == shown) { pending = null; return shown }
         if (pending != seen) { pending = seen; since = nowMs }
         if (nowMs - since >= settleMs) { current = seen; pending = null }
-        return current
+        return current ?: seen
     }
 
     /** How long until a waiting change is due, or null when none waits. */

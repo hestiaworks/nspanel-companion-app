@@ -122,10 +122,11 @@ class MainActivity : Activity() {
      */
     private var holdingScreenOn: Boolean? = null
     /** Whether the room last read as bright or dark, for the hysteresis band. */
-    private var roomLight = RoomLight.BRIGHT
-    /** The level actually shown: [roomLight] once it has held for the layout's settle time. */
+    /** The level actually shown: what the room reads as, once it has held for the layout's settle time. */
     private val roomSettle = RoomLightSettle()
     private val settleCheck = Runnable { applyDisplayPolicy() }
+    /** The settle time last applied, so a touch need not read the layout again. */
+    private var settleMs = 10_000L
     /**
      * The device's display timeout as it was before the schedule borrowed it.
      *
@@ -327,6 +328,7 @@ class MainActivity : Activity() {
         pairingAdvertiser = null
         watchdogHandler.removeCallbacks(watchdog)
         watchdogHandler.removeCallbacks(displayTick)
+        watchdogHandler.removeCallbacks(settleCheck)
         // Give the device its own timeout back rather than leaving a panel
         // that is no longer running to have shortened it.
         applyScreenOffTimeout(null)
@@ -1007,18 +1009,29 @@ class MainActivity : Activity() {
         if (SystemUiPolicy.barsHidden(navBarMode)) enterImmersiveMode() else exitImmersiveMode()
     }
 
+    /** Look again when a waiting change is due: the sensor reports on change, and a steady shadow sends nothing. */
+    private fun scheduleSettleCheck() {
+        watchdogHandler.removeCallbacks(settleCheck)
+        roomSettle.dueInMs(SystemClock.elapsedRealtime(), settleMs)?.let { watchdogHandler.postDelayed(settleCheck, it + 50L) }
+    }
+
     private fun applyDisplayPolicy() {
         val layout = layoutStore.loadOrNull() ?: return
         if (demoMode) return
         val minute = DisplayPolicy.minuteOfDay(currentServerTimeMs(), currentTimezone())
         // What the room reads as, remembered between looks so the band
         // between the two thresholds has something to hold.
-        roomLight = DisplayPolicy.roomLight(
-            LightReading.latest, layout.darkBelow, layout.brightAbove, roomLight,
+        // The band holds what is shown, not the last raw verdict: a shadow that
+        // dips below it and lifts back into it must leave the level alone.
+        val reading = LightReading.latest
+        val seen = DisplayPolicy.roomLight(
+            reading, layout.darkBelow, layout.brightAbove, roomSettle.current ?: RoomLight.BRIGHT,
         )
-        val settleMs = layout.lightSettleSeconds * 1000L
-        val shown = roomSettle.update(roomLight, SystemClock.elapsedRealtime(), settleMs)
-        scheduleSettleCheck(settleMs)
+        settleMs = layout.lightSettleSeconds * 1000L
+        // Before the sensor has said anything, bright, without settling on it.
+        val shown = if (reading == null && roomSettle.current == null) RoomLight.BRIGHT
+        else roomSettle.update(seen, SystemClock.elapsedRealtime(), settleMs)
+        scheduleSettleCheck()
         applyBrightness(commandedBrightness ?: DisplayPolicy.brightness(layout, callActive, shown))
         val asleep = sleepRequested && !callActive
         val keepOn = !asleep && DisplayPolicy.keepScreenOn(layout, callActive, minute)
@@ -1312,17 +1325,13 @@ class MainActivity : Activity() {
     }
 
     /** Any touch on the panel gives an open notification screen its full time again. */
-    /** Look again when a waiting change is due: the sensor reports on change, and a steady shadow sends nothing. */
-    private fun scheduleSettleCheck(settleMs: Long) {
-        watchdogHandler.removeCallbacks(settleCheck)
-        roomSettle.dueInMs(SystemClock.elapsedRealtime(), settleMs)?.let { watchdogHandler.postDelayed(settleCheck, it + 50L) }
-    }
-
     override fun onUserInteraction() {
         super.onUserInteraction()
         // Someone at the panel: a change waiting on the room waits again from now.
-        roomSettle.touched(SystemClock.elapsedRealtime())
-        layoutStore.loadOrNull()?.let { scheduleSettleCheck(it.lightSettleSeconds * 1000L) }
+        if (roomSettle.dueInMs(SystemClock.elapsedRealtime(), settleMs) != null) {
+            roomSettle.touched(SystemClock.elapsedRealtime())
+            scheduleSettleCheck()
+        }
         notifications.touched()
     }
 

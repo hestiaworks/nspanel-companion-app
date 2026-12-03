@@ -377,6 +377,26 @@ class RoomLightSettleTest {
     }
 
     @Test
+    fun `a shadow that dips below the band and lifts back into it changes nothing`() {
+        // As MainActivity runs it: the band remembers the level shown, not the last raw verdict.
+        val s = RoomLightSettle(RoomLight.BRIGHT)
+        fun look(reading: Float, at: Long) = s.update(
+            DisplayPolicy.roomLight(reading, darkBelow = 3000, brightAbove = 6000, previous = s.current!!), at, 10_000)
+        assertEquals(RoomLight.BRIGHT, look(5000f, 0))
+        assertEquals(RoomLight.BRIGHT, look(2000f, 1_000))   // leaning in
+        assertEquals(RoomLight.BRIGHT, look(5000f, 5_000))   // stepped away, back inside the band
+        assertEquals(RoomLight.BRIGHT, look(5000f, 20_000))
+        assertNull(s.dueInMs(20_000, 10_000))
+    }
+
+    @Test
+    fun `the first level known is shown at once`() {
+        val s = RoomLightSettle()
+        assertEquals(RoomLight.DARK, s.update(RoomLight.DARK, 0, 10_000))
+        assertNull(s.dueInMs(0, 10_000))
+    }
+
+    @Test
     fun `zero changes at once`() {
         val s = RoomLightSettle(RoomLight.BRIGHT)
         assertEquals(RoomLight.DARK, s.update(RoomLight.DARK, 0, 0))
