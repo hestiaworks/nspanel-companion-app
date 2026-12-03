@@ -341,3 +341,44 @@ class DisplayPolicyTest {
     }
 
 }
+
+/** A shadow over the sensor while someone uses the panel must not dim it. */
+class RoomLightSettleTest {
+
+    @Test
+    fun `a change waits for the settle time`() {
+        val s = RoomLightSettle(RoomLight.BRIGHT)
+        assertEquals(RoomLight.BRIGHT, s.update(RoomLight.DARK, 0, 10_000))
+        assertEquals(10_000L, s.dueInMs(0, 10_000))
+        assertEquals(RoomLight.BRIGHT, s.update(RoomLight.DARK, 9_999, 10_000))
+        assertEquals(RoomLight.DARK, s.update(RoomLight.DARK, 10_000, 10_000))
+        assertNull(s.dueInMs(10_000, 10_000))
+    }
+
+    @Test
+    fun `a shadow that goes away changes nothing`() {
+        val s = RoomLightSettle(RoomLight.BRIGHT)
+        s.update(RoomLight.DARK, 0, 10_000)
+        assertEquals(RoomLight.BRIGHT, s.update(RoomLight.BRIGHT, 4_000, 10_000))
+        assertNull(s.dueInMs(4_000, 10_000))
+        // A second shadow starts its own wait.
+        assertEquals(RoomLight.BRIGHT, s.update(RoomLight.DARK, 6_000, 10_000))
+        assertEquals(RoomLight.BRIGHT, s.update(RoomLight.DARK, 15_000, 10_000))
+    }
+
+    @Test
+    fun `a touch starts the wait again`() {
+        val s = RoomLightSettle(RoomLight.BRIGHT)
+        s.update(RoomLight.DARK, 0, 10_000)
+        s.touched(8_000)
+        assertEquals(RoomLight.BRIGHT, s.update(RoomLight.DARK, 12_000, 10_000))
+        assertEquals(6_000L, s.dueInMs(12_000, 10_000))
+        assertEquals(RoomLight.DARK, s.update(RoomLight.DARK, 18_000, 10_000))
+    }
+
+    @Test
+    fun `zero changes at once`() {
+        val s = RoomLightSettle(RoomLight.BRIGHT)
+        assertEquals(RoomLight.DARK, s.update(RoomLight.DARK, 0, 0))
+    }
+}

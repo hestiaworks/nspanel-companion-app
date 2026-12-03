@@ -46,6 +46,17 @@ class DashboardLayoutTest {
     }
 
     @Test
+    fun readsTheLightSettleTimeAndWritesItBack() {
+        val parsed = DashboardLayout.parse(
+            """{"schema_version":1,"revision":"settle","light_settle_seconds":30,"pages":[{"id":"main","widgets":[]}]}""",
+        )
+        assertEquals(30, parsed.lightSettleSeconds)
+        assertEquals(parsed, DashboardLayout.parse(parsed.toJson()))
+        // A layout from before the setting waits ten seconds.
+        assertEquals(10, DashboardLayout.parse("""{"schema_version":1,"revision":"old","pages":[{"id":"main","widgets":[]}]}""").lightSettleSeconds)
+    }
+
+    @Test
     fun parsesTheScreenOnScheduleAndWritesItBack() {
         val parsed = DashboardLayout.parse(
             """{"schema_version":1,"revision":"hours","keep_screen_on":true,""" +

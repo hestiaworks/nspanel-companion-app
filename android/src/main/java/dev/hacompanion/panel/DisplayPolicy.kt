@@ -4,6 +4,29 @@ package dev.hacompanion.panel
 enum class RoomLight { BRIGHT, DARK }
 
 /**
+ * The room's level, changed only once a reading has held past a line for the
+ * settle time. Someone leaning in to use the panel shades its sensor; a touch
+ * starts the wait again, so a panel in use is never dimmed under them.
+ */
+class RoomLightSettle(var current: RoomLight = RoomLight.BRIGHT) {
+    private var pending: RoomLight? = null
+    private var since = 0L
+
+    /** The level to show, given what the reading says now. */
+    fun update(seen: RoomLight, nowMs: Long, settleMs: Long): RoomLight {
+        if (seen == current) { pending = null; return current }
+        if (pending != seen) { pending = seen; since = nowMs }
+        if (nowMs - since >= settleMs) { current = seen; pending = null }
+        return current
+    }
+
+    /** How long until a waiting change is due, or null when none waits. */
+    fun dueInMs(nowMs: Long, settleMs: Long): Long? = pending?.let { (since + settleMs - nowMs).coerceAtLeast(0L) }
+
+    fun touched(nowMs: Long) { if (pending != null) since = nowMs }
+}
+
+/**
  * Whether the panel holds its screen on, and whether it listens for someone
  * approaching.
  *

@@ -54,6 +54,8 @@ data class DashboardLayout(
      */
     val darkBelow: Int = 3000,
     val brightAbove: Int = 6000,
+    /** How long the room must read past a line before the level changes; 0 is at once. */
+    val lightSettleSeconds: Int = 10,
     /** Light the screen when the proximity sensor sees someone. */
     val wakeOnApproach: Boolean = false,
     /** How far above the ambient reading counts as someone arriving. */
@@ -113,6 +115,7 @@ data class DashboardLayout(
         .put("dark_brightness", darkBrightness)
         .put("dark_below", darkBelow)
         .put("bright_above", brightAbove)
+        .put("light_settle_seconds", lightSettleSeconds)
         .put("intercom", JSONObject()
             .put("noise_suppression", intercomNoiseSuppression)
             .put("auto_gain", intercomAutoGain)
@@ -187,6 +190,7 @@ data class DashboardLayout(
             val darkBrightness = json.optInt("dark_brightness", json.optInt("night_brightness", 15))
             val darkBelow = json.optInt("dark_below", 3000)
             val brightAbove = json.optInt("bright_above", 6000)
+            val lightSettleSeconds = json.optInt("light_settle_seconds", 10).coerceIn(0, 120)
             val intercom = json.optJSONObject("intercom")
             val noiseSuppression = intercom?.optBoolean("noise_suppression", true) ?: true
             val autoGain = intercom?.optBoolean("auto_gain", true) ?: true
@@ -248,6 +252,7 @@ data class DashboardLayout(
                 darkBrightness = darkBrightness,
                 darkBelow = darkBelow,
                 brightAbove = brightAbove,
+                lightSettleSeconds = lightSettleSeconds,
                 wakeOnApproach = wakeOnApproach,
                 wakeSensitivity = wakeSensitivity,
                 screenOffAfterSeconds = screenOffAfterSeconds,
