@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -103,6 +104,17 @@ object QuestionCountdown {
     }
 }
 
+/**
+ * The top row while a question waits, and in the few seconds after it is
+ * answered or cleared, when the result line stands in for the buttons: by
+ * then it no longer asks, so the countdown, its band and its label go.
+ */
+object QuestionHeader {
+    fun pill(phase: QuestionPhase): String = if (phase is QuestionPhase.Closing) "ANSWERED" else "ANSWER NEEDED"
+
+    fun counting(phase: QuestionPhase, untilMs: Long?): Boolean = untilMs != null && phase !is QuestionPhase.Closing
+}
+
 /** The given order, with the destructive answer moved to the right, as in every confirm. */
 fun slabOrder(buttons: List<NotificationButton>): List<NotificationButton> =
     buttons.filter { it.style != "destructive" } + buttons.filter { it.style == "destructive" }
@@ -153,9 +165,11 @@ internal fun BoxScope.ConfirmationSheet(
     var height by remember { mutableStateOf(480) }
     LaunchedEffect(Unit) { rise.animateTo(0f, tween(220)) }
     val until = item.countdownUntilMs
-    val now = rememberCountdownNow(until, clock)
+    val counting = QuestionHeader.counting(phase, until)
+    // Answered: the clock stops being read, so the sheet no longer redraws each second.
+    val now = rememberCountdownNow(until.takeIf { counting }, clock)
     val timeUp = until != null && now >= until
-    val edge = edgeColor(item)
+    val edge = if (phase is QuestionPhase.Closing) colors.line else edgeColor(item)
     Dim()
     Column(
         Modifier.align(Alignment.BottomStart).fillMaxWidth()
@@ -165,11 +179,14 @@ internal fun BoxScope.ConfirmationSheet(
     ) {
         Box(Modifier.fillMaxWidth().height(ConfirmationSize.rule).background(edge))
         if (until != null) {
-            Box(Modifier.fillMaxWidth().height(ConfirmationSize.band).background(colors.line)) {
-                Box(
-                    Modifier.fillMaxWidth(QuestionCountdown.fraction(item.at, until, now)).fillMaxHeight()
-                        .background(edge),
-                )
+            // Kept as empty space once answered, so nothing below it moves.
+            Box(Modifier.fillMaxWidth().height(ConfirmationSize.band).background(if (counting) colors.line else colors.canvas)) {
+                if (counting) {
+                    Box(
+                        Modifier.fillMaxWidth(QuestionCountdown.fraction(item.at, until, now)).fillMaxHeight()
+                            .background(edge),
+                    )
+                }
             }
         }
         Column(Modifier.padding(start = 24.dp, end = 24.dp, top = ConfirmationSize.top)) {
@@ -178,13 +195,17 @@ internal fun BoxScope.ConfirmationSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Pill("ANSWER NEEDED", 12, 0.14f, colors.ink, colors.onAccent, horizontal = 9, vertical = 5)
+                if (phase is QuestionPhase.Closing) {
+                    Pill(QuestionHeader.pill(phase), 12, 0.14f, colors.line, colors.ink, horizontal = 9, vertical = 5)
+                } else {
+                    Pill(QuestionHeader.pill(phase), 12, 0.14f, colors.ink, colors.onAccent, horizontal = 9, vertical = 5)
+                }
                 PanelText(
                     if (of > 1) "$time · $position OF $of" else time,
                     13.sp, semibold = true, muted = true, letterSpacing = 0.12.em, maxLines = 1,
                 )
                 // The label takes what is left and gives way first; without one, nothing is kept for it.
-                val label = item.countdownLabel?.takeIf { until != null && !timeUp && it.isNotBlank() }
+                val label = item.countdownLabel?.takeIf { counting && !timeUp && it.isNotBlank() }
                 if (label != null) {
                     PanelText(
                         label.uppercase(), 13.sp, Modifier.weight(1f), semibold = true, muted = true,
@@ -193,11 +214,12 @@ internal fun BoxScope.ConfirmationSheet(
                 } else {
                     Box(Modifier.weight(1f))
                 }
-                if (until != null) {
-                    PanelText(
-                        if (timeUp) "Time’s up" else QuestionCountdown.text(until, now),
-                        34.sp, bold = true, maxLines = 1, lineHeight = 34.sp,
-                    )
+                if (counting && timeUp) {
+                    // Its own line height, free of the row: the digits have nothing below the
+                    // baseline and fit a 34 px line exactly, but the tail of the "p" does not.
+                    PanelText("Time’s up", 34.sp, Modifier.wrapContentHeight(unbounded = true), bold = true, maxLines = 1)
+                } else if (counting) {
+                    PanelText(QuestionCountdown.text(until!!, now), 34.sp, bold = true, maxLines = 1, lineHeight = 34.sp)
                 }
             }
             PanelText(
